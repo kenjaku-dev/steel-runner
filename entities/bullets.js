@@ -1,25 +1,59 @@
 /* =============================================================
- * bullets.js — ONE bullet system for every weapon + muzzle flashes.
- * Bullets die on solids, world bounds, or when their range runs out.
- * Melee weapons spawn a SLASH: a short-lived no-wall hitbox with an
- * animated sweep arc (the strike motion).
- * A bullet may carry grav (falls under gravity) and a bomb flag: on
- * ANY impact it EXPLODES with an AoE blast, split by side — hostile
- * bombs (bomber drops) hurt the nearby PLAYER, friendly grenades
- * hurt nearby ENEMIES and the BOSS. A seek bullet is a HOMING
- * missile that steers toward the nearest living target at `turn`
- * rad/s (weapons/seeker.js).
+ * entities/bullets.js — ONE bullet system for all weapons, bombs,
+ * homing missiles, melee slashes, and muzzle flashes.
+ * Fixes:
+ *  - closest-point-on-AABB distance check for AoE blasts so wide
+ *    bosses and edge targets take reliable splash damage
+ *  - prevX/prevY initialized on spawn for clean interpolation
+ *  - seek/turn preserved in fire() and spawnRaw()
  * ============================================================= */
 const Bullets = (() => {
   const list = [];
   const flashes = [];
+
+  function distSqToRect(px, py, r) {
+    const cx = Math.max(r.x, Math.min(px, r.x + r.w));
+    const cy = Math.max(r.y, Math.min(py, r.y + r.h));
+    const dx = px - cx;
+    const dy = py - cy;
+    return dx * dx + dy * dy;
+  }
+
+  function make(o) {
+    return {
+      x: o.x, y: o.y,
+      prevX: o.x, prevY: o.y,
+      vx: o.vx, vy: o.vy ?? 0,
+      w: o.w, h: o.h,
+      dmg: o.dmg,
+      pierce: o.pierce ?? 0,
+      color: o.color,
+      maxDist: o.maxDist ?? o.range ?? Infinity,
+      dist: 0,
+      hostile: o.hostile ?? false,
+      grav: o.grav ?? 0,
+      bomb: o.bomb ?? false,
+      seek: o.seek ?? false,
+      turn: o.turn ?? 0,
+      hit: new Set(),
+      kind: o.kind,
+      noWall: o.noWall ?? false,
+      ttl: o.ttl,
+      ttl0: o.ttl0,
+      cx: o.cx, cy: o.cy,
+      facing: o.facing,
+      reach: o.reach,
+      lockTarget: null,
+      trailT: 0,
+    };
+  }
 
   function fire(def, x, y, facing) {
     const n = def.pellets ?? 1;
     const step = def.spread ?? 0;
     for (let i = 0; i < n; i++) {
       const a = n === 1 ? 0 : (i - (n - 1) / 2) * step;
-      list.push({
+      list.push(make({
         x, y,
         vx: Math.cos(a) * def.speed * facing,
         vy: (def.vy0 ?? 0) + Math.sin(a) * def.speed,
@@ -28,26 +62,23 @@ const Bullets = (() => {
         pierce: def.pierce ?? 0,
         color: def.color,
         maxDist: def.range ?? Infinity,
-        dist: 0,
         hostile: false,
         grav: def.grav ?? 0,
         bomb: def.bomb ?? false,
         seek: def.seek ?? false,
         turn: def.turn ?? 0,
-        hit: new Set(), // enemies already damaged by this bullet
-      });
+      }));
     }
   }
 
   function flash(x, y, color) {
-    flashes.push({ x, y, color, t: 0.06 });
+    flashes.push({ x, y, color, t: 0.08, t0: 0.08 });
   }
 
-  // aimed shot (turrets): def needs speed/dmg/w/h/color/range
   function fireAimed(def, x, y, tx, ty) {
     const dx = tx - x, dy = ty - y;
     const len = Math.hypot(dx, dy) || 1;
-    list.push({
+    list.push(make({
       x, y,
       vx: (dx / len) * def.speed,
       vy: (dy / len) * def.speed,
@@ -56,102 +87,87 @@ const Bullets = (() => {
       pierce: def.pierce ?? 0,
       color: def.color,
       maxDist: def.range ?? Infinity,
-      dist: 0,
       hostile: true,
       grav: def.grav ?? 0,
       bomb: def.bomb ?? false,
-      hit: new Set(),
-    });
+    }));
   }
 
-  // raw spawn (boss waves / pellet fans / bombs own the velocity math)
   function spawnRaw(o) {
-    list.push({
-      x: o.x, y: o.y,
-      vx: o.vx, vy: o.vy ?? 0,
-      w: o.w, h: o.h,
-      dmg: o.dmg,
-      pierce: o.pierce ?? 0,
-      color: o.color,
-      maxDist: o.range ?? Infinity,
-      dist: 0,
-      hostile: o.hostile ?? false,
-      grav: o.grav ?? 0,   // bombs fall under gravity
-      bomb: o.bomb ?? false,
-      hit: new Set(),
-    });
+    list.push(make(o));
   }
 
-  // melee swing (sword): short-lived hitbox in front of the player that
-  // sweeps through EVERY enemy in reach, drawn as a sweeping arc.
   function slash(def, cx, cy, facing) {
     const reach = def.reach;
-    list.push({
+    list.push(make({
       x: cx + (facing > 0 ? 4 : -4 - reach),
       y: cy - reach * 0.35,
       w: reach, h: reach * 0.7,
       vx: 0, vy: 0,
       dmg: def.dmg,
-      pierce: 99,            // one swing hits everything in the arc
+      pierce: 99,
       color: def.color,
-      maxDist: Infinity, dist: 0,
+      maxDist: Infinity,
       hostile: false,
-      hit: new Set(),
       kind: 'slash',
-      noWall: true,          // a blade may overlap a wall
-      ttl: 0.14, ttl0: 0.14, // strike-motion window (also drives the arc)
-      cx, cy, facing, reach, // arc anchor (player center at swing time)
-    });
+      noWall: true,
+      ttl: 0.14, ttl0: 0.14,
+      cx, cy, facing, reach,
+    }));
   }
 
-  // bomb blast: burst + shake + AoE hurt, split by side —
-  // hostile bombs (bomber drops) hurt the nearby PLAYER,
-  // friendly grenades hurt nearby ENEMIES and the BOSS.
   function explode(b, world) {
-    Particles.burst(b.x, b.y, 16, '#ff9f45', {
-      colors: ['#ff9f45', '#ffd23f', '#ffffff'], speed: 130, life: 0.6,
+    const radius = b.hostile ? 40 : 44;
+    Particles.burst(b.x, b.y, 18, '#ff9f45', {
+      colors: ['#ff9f45', '#ffd23f', '#ff5d6c', '#ffffff'], speed: 138, life: 0.56,
     });
+    Particles.ring(b.x, b.y, 4, radius, 0.28, b.hostile ? '#ff5d6c' : '#ffd23f', 2.4);
+    for (let i = 0; i < 4; i++) {
+      Particles.smoke(b.x + (Math.random() - 0.5) * 14, b.y + (Math.random() - 0.5) * 10,
+        (Math.random() - 0.5) * 28, -16 - Math.random() * 18, 0.55, '#6e768c', 5.5, -18);
+    }
     Sound.play('boom');
-    Camera.shake(3, 0.25);
+    Camera.shake(3.4, 0.26);
+    Fx.hitstop(0.028);
+
     if (b.hostile) {
       const p = world.player;
-      if (p && !p.dead) {
-        const dx = (p.x + p.w / 2) - b.x;
-        const dy = (p.y + p.h / 2) - b.y;
-        if (dx * dx + dy * dy < 40 * 40) p.hurt(b.dmg + 1, dx < 0 ? 1 : -1);
+      if (p && !p.dead && distSqToRect(b.x, b.y, p) < radius * radius) {
+        p.hurt(b.dmg + 1, p.x + p.w / 2 < b.x ? -1 : 1);
       }
       return;
     }
+
+    const r2 = radius * radius;
     for (const e of world.enemies ?? []) {
       if (e.hp <= 0) continue;
-      const dx = (e.x + e.w / 2) - b.x;
-      const dy = (e.y + e.h / 2) - b.y;
-      if (dx * dx + dy * dy < 44 * 44) Enemies.hurt(e, b.dmg);
+      if (distSqToRect(b.x, b.y, e) < r2) {
+        Enemies.hurt(e, b.dmg);
+        if (typeof Fx !== 'undefined' && Fx.dmg) Fx.dmg(e.x + e.w / 2, e.y, b.dmg, '#ff9f45');
+      }
     }
     const boss = world.boss;
-    if (boss && boss.hp > 0) {
-      const dx = (boss.x + boss.w / 2) - b.x;
-      const dy = (boss.y + boss.h / 2) - b.y;
-      if (dx * dx + dy * dy < 44 * 44) boss.hurt(b.dmg);
+    if (boss && boss.hp > 0 && distSqToRect(b.x, b.y, boss) < r2) {
+      boss.hurt(b.dmg);
+      if (typeof Fx !== 'undefined' && Fx.dmg) Fx.dmg(boss.x + boss.w / 2, boss.y + 8, b.dmg, '#ff9f45');
     }
   }
 
-  // homing missile steering: rotate the velocity toward the nearest
-  // living enemy / boss inside the sensor ring, at up to `turn` rad/s
   function steer(b, world, dt) {
-    let target = null, best = 260 * 260; // sensor ring: 260px
+    let target = null, best = 260 * 260;
     const scan = (t) => {
-      const dx = (t.x + t.w / 2) - b.x, dy = (t.y + t.h / 2) - b.y;
+      const dx = (t.x + t.w / 2) - b.x;
+      const dy = (t.y + t.h / 2) - b.y;
       const d2 = dx * dx + dy * dy;
       if (d2 < best) { best = d2; target = t; }
     };
     for (const e of world.enemies ?? []) if (e.hp > 0) scan(e);
     const boss = world.boss;
     if (boss && boss.hp > 0) scan(boss);
+    b.lockTarget = target;
     if (!target) return;
     const ang = Math.atan2(b.vy, b.vx);
-    const want = Math.atan2((target.y + target.h / 2) - b.y,
-      (target.x + target.w / 2) - b.x);
+    const want = Math.atan2((target.y + target.h / 2) - b.y, (target.x + target.w / 2) - b.x);
     let diff = want - ang;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
@@ -164,49 +180,69 @@ const Bullets = (() => {
   function update(dt, world) {
     for (let i = list.length - 1; i >= 0; i--) {
       const b = list[i];
-      if (b.grav) b.vy = Math.min(b.vy + b.grav * dt, 420); // gravity pull
-      if (b.seek) steer(b, world, dt); // homing missile steering
+      b.prevX = b.x;
+      b.prevY = b.y;
+      if (b.grav) b.vy = Math.min(b.vy + b.grav * dt, 420);
+      if (b.seek) {
+        steer(b, world, dt);
+        b.trailT -= dt;
+        if (b.trailT <= 0) {
+          b.trailT = 0.035;
+          Particles.smoke(b.x, b.y + b.h / 2, -b.vx * 0.08, -b.vy * 0.08, 0.25, '#c2b6f0', 2.2, 0);
+        }
+      }
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.dist += Math.hypot(b.vx, b.vy) * dt;
 
       let dead = b.dist > b.maxDist ||
-        b.x < -20 || b.x > world.w + 20 ||
-        b.y < -20 || b.y > world.h + 20;
+        b.x < -24 || b.x > world.w + 24 ||
+        b.y < -24 || b.y > world.h + 24;
       if (!dead && b.ttl !== undefined) {
-        b.ttl -= dt;         // melee slashes live on a timer, not range
+        b.ttl -= dt;
         if (b.ttl <= 0) dead = true;
       }
       if (!dead && !b.noWall) {
         for (const s of world.solids) {
           if (Physics.overlap(b, s)) {
-            if (b.bomb) explode(b, world); // bombs detonate on any solid
+            if (b.bomb) explode(b, world);
             else Particles.spark(b.x, b.y, b.color);
             dead = true;
             break;
           }
         }
       }
-      // player bullets -> enemies (laser pierces several)
+      // player bullets -> enemies
       if (!dead && !b.hostile && world.enemies) {
         for (const e of world.enemies) {
           if (e.hp <= 0 || b.hit.has(e.id)) continue;
           if (Physics.overlap(b, e)) {
-            if (b.bomb) { explode(b, world); dead = true; break; } // grenades pop on contact
+            if (b.bomb) { explode(b, world); dead = true; break; }
             b.hit.add(e.id);
             Enemies.hurt(e, b.dmg);
+            if (typeof Fx !== 'undefined' && Fx.dmg) {
+              Fx.dmg(e.x + e.w / 2, e.y, b.dmg, b.kind === 'slash' ? '#ffffff' : b.color);
+            }
+            if (b.kind === 'slash' && e.hp <= 0 && typeof Fx !== 'undefined' && Fx.hitstop) {
+              Fx.hitstop(0.028);
+            }
+            Particles.spark(b.x, b.y, b.color);
             if (b.pierce > 0) b.pierce--;
             else { dead = true; break; }
           }
         }
       }
-      // player bullets -> the boss (if this is a boss level)
+      // player bullets -> boss
       if (!dead && !b.hostile && world.boss && world.boss.hp > 0 && !b.hit.has(world.boss.id)) {
         if (Physics.overlap(b, world.boss)) {
-          if (b.bomb) { explode(b, world); dead = true; } // grenades pop on the boss
+          if (b.bomb) { explode(b, world); dead = true; }
           else {
             b.hit.add(world.boss.id);
             world.boss.hurt(b.dmg);
+            if (typeof Fx !== 'undefined' && Fx.dmg) {
+              Fx.dmg(world.boss.x + world.boss.w / 2, world.boss.y + 8, b.dmg, b.color);
+            }
+            Particles.spark(b.x, b.y, b.color);
             if (b.pierce > 0) b.pierce--;
             else dead = true;
           }
@@ -228,89 +264,125 @@ const Bullets = (() => {
     }
   }
 
-  // the strike motion: a bright arc sweeping through its short life
   function drawSlash(ctx, b) {
-    const prog = 1 - b.ttl / b.ttl0;   // 0..1 sweep progress
-    const a0 = -1.35, a1 = 0.85;       // up-behind -> down-front sweep
-    const tip = a0 + (a1 - a0) * prog;
+    const prog = 1 - b.ttl / b.ttl0;
+    const a0 = -1.4, a1 = 0.92;
+    const tip = a0 + (a1 - a0) * (1 - Math.pow(1 - prog, 2));
     ctx.save();
-    ctx.translate(Math.round(b.cx), Math.round(b.cy));
-    ctx.scale(b.facing, 1);            // mirror for left-facing swings
-    // wide faint glow behind the trail
-    ctx.globalAlpha = 0.18;
-    ctx.strokeStyle = b.color;
-    ctx.lineWidth = 6;
+    ctx.translate(b.cx, b.cy);
+    ctx.scale(b.facing, 1);
+    ctx.globalCompositeOperation = 'lighter';
+    // Wide outer energy bloom
+    ctx.globalAlpha = 0.28 * (1 - prog * 0.5);
+    ctx.strokeStyle = '#4fd6e0';
+    ctx.lineWidth = 8.5;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, 0, b.reach, a0, tip);
+    ctx.arc(0, 0, b.reach * 0.96, Math.max(a0, tip - 1.1), tip);
     ctx.stroke();
-    // main trail
-    ctx.globalAlpha = 0.25 + 0.65 * (1 - prog); // trail fades as it ends
+    // Main crescent arc
+    ctx.globalAlpha = 0.85 * (1 - prog * 0.35);
     ctx.strokeStyle = b.color;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.6;
     ctx.beginPath();
-    ctx.arc(0, 0, b.reach, a0, tip);
+    ctx.arc(0, 0, b.reach * 0.98, Math.max(a0, tip - 0.85), tip);
     ctx.stroke();
-    // hot white leading edge + tip spark
-    ctx.globalAlpha = 0.9;
+    // Hot white razor edge
+    ctx.globalAlpha = 0.95;
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(0, 0, b.reach, Math.max(a0, tip - 0.3), tip);
+    ctx.arc(0, 0, b.reach, Math.max(a0, tip - 0.4), tip);
     ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = 0.9;
-    ctx.fillRect(Math.round(Math.cos(tip) * b.reach) - 1, Math.round(Math.sin(tip) * b.reach) - 1, 2, 2);
     ctx.restore();
   }
 
-  function draw(ctx) {
+  function draw(ctx, alpha = 1) {
+    ctx.save();
     for (const b of list) {
       if (b.kind === 'slash') { drawSlash(ctx, b); continue; }
-      const x = Math.round(b.x), y = Math.round(b.y);
+      const x = b.prevX + (b.x - b.prevX) * alpha;
+      const y = b.prevY + (b.y - b.prevY) * alpha;
+
+      // Homing lock reticle on locked target
+      if (b.seek && b.lockTarget && b.lockTarget.hp > 0) {
+        const tx = b.lockTarget.x + b.lockTarget.w / 2;
+        const ty = b.lockTarget.y + b.lockTarget.h / 2;
+        Render.circle(tx, ty, 9, { border: 'rgba(179,93,240,0.45)', borderW: 0.9 });
+      }
+
       if (b.bomb) {
-        // gravity bomb: dark shell, flickering fuse spark on top
         const flick = Math.floor(b.dist / 6) % 2 === 0;
-        ctx.globalAlpha = 0.3;
-        ctx.fillStyle = flick ? '#ffd23f' : '#ff9f45';
-        ctx.fillRect(x - 1, y - 1, b.w + 2, b.h + 2);
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#2a2a38';
-        ctx.fillRect(x, y, b.w, b.h);
-        ctx.fillStyle = flick ? '#ffd23f' : '#ff5d5d';
-        ctx.fillRect(x + b.w / 2 - 1, y - 2, 2, 2);
+        const img = typeof Assets !== 'undefined' && !b.hostile ? Assets.get('weapon_grenade') : null;
+        const cx = x + b.w / 2, cy = y + b.h / 2;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = flick ? 'rgba(255,210,63,0.32)' : 'rgba(255,100,60,0.28)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        if (img) {
+          Render.sprite(img, cx, cy, 6.2, 9.2, {
+            anchorX: 0.5, anchorY: 0.5, rotate: b.dist * 0.12,
+          });
+        } else {
+          Render.circle(cx, cy, 3.2, { fill: '#262b3b', border: flick ? '#ffd23f' : '#ff5d6c', borderW: 0.9 });
+          Render.circle(cx, cy - 2.6, 1.2, { fill: flick ? '#fff3a0' : '#ff9f45' });
+        }
         continue;
       }
-      // soft glow underlay + body + hot white core
+
+      // Motion tracer ribbon
+      const ang = Math.atan2(b.vy, b.vx);
+      const sp = Math.hypot(b.vx, b.vy);
+      const tail = Math.min(18, sp * 0.045);
+      const cx = x + b.w / 2, cy = y + b.h / 2;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.35;
-      ctx.fillStyle = b.color;
-      ctx.fillRect(x - 1, y - 1, b.w + 2, b.h + 2);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = b.color;
-      ctx.fillRect(x, y, b.w, b.h);
-      if (b.w >= 4) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(x + 1, y, b.w - 2, 1);
-      }
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = Math.max(2.2, b.h * 1.4);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - Math.cos(ang) * tail, cy - Math.sin(ang) * tail);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+
+      // Glowing core
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, Math.max(1.8, b.w * 0.55), Math.max(1.3, b.h * 0.55), ang, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
+
     for (const f of flashes) {
-      const x = Math.round(f.x), y = Math.round(f.y);
-      const s = f.t > 0.03 ? 5 : 3;
-      ctx.globalAlpha = 0.4;
+      const t = Math.max(0, f.t / f.t0);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = t * 0.65;
       ctx.fillStyle = f.color;
-      ctx.fillRect(x - s, y - s, s * 2, s * 2);
-      ctx.globalAlpha = 1;
-      const s2 = f.t > 0.03 ? 4 : 2;
-      ctx.fillStyle = f.color;
-      ctx.fillRect(x - (s2 >> 1), y - (s2 >> 1), s2, s2);
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, 4 + (1 - t) * 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = t;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, 2.5 * t + 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
+    ctx.restore();
   }
 
   return {
     fire, fireAimed, spawnRaw, slash, flash, update, draw,
     count: () => list.length,
     countHostile: () => list.filter((b) => b.hostile).length,
-    first: () => list[0] ?? null, // test/debug hook
-    list: () => list,             // test/debug hook (bomb queries etc.)
+    first: () => list[0] ?? null,
+    list: () => list,
     clear: () => { list.length = 0; flashes.length = 0; },
   };
 })();

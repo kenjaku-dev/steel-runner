@@ -818,4 +818,80 @@ release('z');
 Fx.hitstopActive = origHitstopActive;
 Input.endFrame();
 
+/* ---------- phase 3 task 3.1: fx, particles, camera, bullets ---------- */
+// hitstop decay & public interface
+assert.strictEqual(typeof Fx.hitstop, 'function', 'Fx.hitstop missing');
+assert.strictEqual(typeof Fx.hitstopActive, 'function', 'Fx.hitstopActive missing');
+Fx.hitstop(0.05);
+assert.strictEqual(Fx.hitstopActive(), true, 'hitstop should be active right after Fx.hitstop(0.05)');
+Fx.update(0.06);
+assert.strictEqual(Fx.hitstopActive(), false, 'hitstop must decay after elapsed time');
+
+// floating damage numbers & toast queue
+assert.strictEqual(typeof Fx.dmg, 'function', 'Fx.dmg missing');
+assert.strictEqual(typeof Fx.toast, 'function', 'Fx.toast missing');
+assert.strictEqual(typeof Fx.fadeIn, 'function', 'Fx.fadeIn missing');
+Fx.dmg(100, 120, 2, '#ffd23f');
+Fx.toast('PHASE 2', 'OVERDRIVE', '#ff9f45', 1.2);
+Fx.fadeIn(0.4);
+Fx.update(0.1);
+Fx.draw();
+Fx.drawWorld(ctxMock);
+Fx.reset();
+
+// particle pool hard cap at CONFIG.FEEL.maxParticles (280)
+Particles.clear();
+for (let i = 0; i < 400; i++) Particles.spawn(10, 10, 0, 0, 1, '#fff', 2, 0);
+assert.ok(Particles.count() <= 280, 'particle pool exceeded cap: ' + Particles.count());
+assert.strictEqual(typeof Particles.ring, 'function', 'Particles.ring missing');
+assert.strictEqual(typeof Particles.glow, 'function', 'Particles.glow missing');
+assert.strictEqual(typeof Particles.smoke, 'function', 'Particles.smoke missing');
+Particles.ring(50, 50, 4, 24, 0.3, '#4fd6e0', 2);
+Particles.glow(50, 50, 10, -10, 0.3, '#ffd23f', 3);
+Particles.smoke(50, 50, 0, -15, 0.4, '#888', 4);
+Particles.cullAndDraw(ctxMock, 0, 0, 480, 270);
+Particles.clear();
+
+// bullet prevX/prevY snap on spawn
+Bullets.clear();
+Bullets.fire(Weapons.defs.pistol, 123, 200, 1);
+const pb = Bullets.first();
+assert.strictEqual(pb.prevX, 123, 'bullet prevX must snap to spawn x');
+assert.strictEqual(pb.prevY, 200, 'bullet prevY must snap to spawn y');
+Bullets.clear();
+
+// wide-boss AABB AoE blast: bomb explodes at x=168 (56px from boss center 224 > 44px,
+// but only 32px from boss left edge 200 < 44px) — must damage MECHA GUARDIAN
+const testBoss = Boss.create({ x: 200, y: 202 }, 1); // w:48, h:44 -> left=200, center=224
+const blastWorld = {
+  w: 960, h: 270,
+  solids: [{ x: 0, y: 246, w: 960, h: 24 }, { x: 164, y: 220, w: 8, h: 26 }],
+  enemies: [],
+  boss: testBoss,
+  player: null,
+};
+Bullets.spawnRaw({ x: 166, y: 224, vx: 60, vy: 0, w: 5, h: 5, dmg: 2, hostile: false, bomb: true, range: 200, color: '#ffd23f' });
+Bullets.update(1 / 60, blastWorld);
+assert.ok(testBoss.hp < 45, 'wide-boss AABB edge blast missed boss! hp=' + testBoss.hp);
+Bullets.clear();
+
+// camera lookahead + trauma shake setting honor
+Camera.reset();
+Settings.data.screenShake = false;
+Camera.shake(4, 0.25);
+assert.ok(!Camera.shaking, 'camera shake must respect OFF setting');
+Settings.data.screenShake = true;
+Camera.shake(4, 0.25);
+assert.ok(Camera.shaking, 'camera trauma shake did not start');
+Camera.update(0.5);
+assert.ok(!Camera.shaking, 'camera trauma shake did not decay');
+const rightCam = { x: 300, y: 200, w: 12, h: 16, facing: 1, vx: 110 };
+const leftCam = { x: 300, y: 200, w: 12, h: 16, facing: -1, vx: -110 };
+const camWorld = { w: 1200, h: 270 };
+Camera.reset(); for (let i = 0; i < 60; i++) Camera.follow(rightCam, camWorld, 1 / 60);
+const camXRight = Camera.x;
+Camera.reset(); for (let i = 0; i < 60; i++) Camera.follow(leftCam, camWorld, 1 / 60);
+const camXLeft = Camera.x;
+assert.ok(camXRight > camXLeft + 30, 'camera lookahead failed: ' + camXRight + ' vs ' + camXLeft);
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');
