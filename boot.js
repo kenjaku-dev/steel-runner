@@ -51,7 +51,7 @@
     'systems/physics.js', 'systems/camera.js',
     'weapons/defs.js', 'weapons/pistol.js', 'weapons/shotgun.js',
     'weapons/laser.js', 'weapons/sword.js', 'weapons/grenade.js',
-    'weapons/seeker.js', 'weapons/registry.js', 'systems/hud.js',
+    'weapons/seeker.js', 'weapons/registry.js', 'systems/ui.js', 'systems/hud.js',
     'systems/particles.js', 'systems/sound.js',
     'entities/bullets.js', 'entities/enemies.js',
     'entities/player.js', 'entities/boss.js',

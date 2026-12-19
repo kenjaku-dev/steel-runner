@@ -1,146 +1,219 @@
 /* =============================================================
- * hud.js — in-game HUD, split in two layers:
- *   CANVAS (draw, screen space): level tag, pixel hearts, key
- *     status, boss bar with phase notches, controls hint.
- *   DOM (weaponBar): the weapon strip lives in a REAL element
- *     (#weaponbar) BELOW the canvas — it never covers the game
- *     screen. showWeaponBar(on) toggles it and re-scales the
- *     canvas so nothing overlaps. Slots rebuild only when the
- *     weapon list changes; the active highlight only on change.
- * Canvas text carries drop shadows to stay readable over the
- * backdrops. Called by screen.game.js every frame.
+ * systems/hud.js — modern HD HUD in two layers:
+ *   CANVAS: frosted HP card (hearts + delayed trail bar + air-jump
+ *     pips + key pill), cinematic boss bar with phase notches,
+ *     compact level-progress rail, dynamic 1-N controls hint.
+ *   DOM (#weaponbar): sleek clickable weapon dock with Nano Banana
+ *     icons and live cooldown sweep bar.
  * ============================================================= */
 const HUD = (() => {
-  // 7x6 pixel heart bitmap (X = filled cell)
-  const HEART = [
-    '.XX.XX.',
-    'XXXXXXX',
-    'XXXXXXX',
-    '.XXXXX.',
-    '..XXX..',
-    '...X...',
-  ];
+  function drawProgressRail(player, world, level, hasKey) {
+    const C = CONFIG.COLORS;
+    const railW = 92;
+    const rightPad = Settings.data.showFps ? 52 : 8;
+    const rx = Render.w - rightPad - railW;
+    const ry = 8;
 
-  function heart(x, y, filled) {
-    const ctx = Render.ctx;
-    ctx.fillStyle = filled ? CONFIG.COLORS.danger : '#2a2a3a';
-    for (let r = 0; r < HEART.length; r++) {
-      const row = HEART[r];
-      for (let c = 0; c < row.length; c++) {
-        if (row[c] === 'X') ctx.fillRect(x + c, y + r, 1, 1);
-      }
+    Render.roundBox(rx - 4, ry - 3, railW + 8, 12, 6, {
+      fill: 'rgba(10, 14, 26, 0.72)',
+      border: 'rgba(130,152,200,0.22)',
+      borderW: 0.6,
+    });
+    const exitX = (level.exit && level.exit.x) ? level.exit.x : world.w;
+    const prog = Math.max(0, Math.min(1, player.x / Math.max(1, exitX)));
+    const trackY = ry + 3;
+    Render.roundBox(rx, trackY, railW, 2.2, 1, { fill: 'rgba(130,152,200,0.24)' });
+    Render.roundBox(rx, trackY, Math.max(2, railW * prog), 2.2, 1, { fill: C.secondary });
+
+    // Checkpoint ticks
+    for (const cp of level.checkpoints ?? []) {
+      const cx = rx + Math.max(0, Math.min(1, cp.x / Math.max(1, exitX))) * railW;
+      Render.box(cx - 0.5, trackY - 1.4, 1.2, 5, { fill: 'rgba(92,224,133,0.75)' });
     }
-    if (filled) {
-      // little white glint makes the red hearts pop
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.fillRect(x + 1, y + 1, 1, 1);
+    // Key diamond pip
+    if (level.key && !hasKey) {
+      const kx = rx + Math.max(0, Math.min(1, level.key.x / Math.max(1, exitX))) * railW;
+      Render.circle(kx, trackY + 1.1, 2.0, { fill: C.primary });
     }
+    // Exit portal pip
+    Render.circle(rx + railW, trackY + 1.1, 2.4, {
+      fill: (level.key && !hasKey) || (world.boss && world.boss.hp > 0) ? C.danger : C.success,
+    });
+    // Player marker
+    Render.circle(rx + railW * prog, trackY + 1.1, 2.5, { fill: '#ffffff', border: C.secondary, borderW: 0.9 });
   }
 
   function draw({ player, world, level, levelIndex, hasKey }) {
     const C = CONFIG.COLORS;
-    const cx = Render.w / 2;
+    const isBoss = Boolean(world.boss && world.boss.hp > 0);
 
-    Render.text('LEVEL ' + (levelIndex + 1) + ': ' + level.name, Render.w - 8, 8, {
-      size: CONFIG.UI.sizeSmall, color: C.textDim, align: 'right', shadow: true,
+    // ---- Top-left: Status Card (Level label + HP bar + Hearts + Pips) ----
+    const cardW = 122;
+    const cardH = level.key ? 39 : 29;
+    UI.panel(6, 5, cardW, cardH, { r: 6, fill: 'rgba(10,14,26,0.76)' });
+
+    Render.text('L' + (levelIndex + 1) + ' · ' + (level.name || ''), 12, 8.5, {
+      size: 5.8,
+      mono: true,
+      color: C.textDim,
     });
 
-    // pixel hearts (one per max hp)
-    for (let i = 0; i < player.maxHp; i++) {
-      heart(8 + i * 10, 16, i < Math.ceil(player.hp));
-    }
+    // Smooth HP bar with delayed damage trail
+    const hpColor = player.hp <= Math.max(1, player.maxHp * 0.3) ? C.danger
+      : player.hp <= player.maxHp * 0.55 ? C.warning : C.success;
+    UI.progressBar(12, 17, 78, 5.2, player.hp, player.maxHp, player.hpTrail ?? player.hp, {
+      color: hpColor,
+      trailColor: 'rgba(255,214,120,0.85)',
+    });
 
-    // key status: mini golden key glyph + label
+    // Numeric HP pill
+    Render.text(Math.ceil(Math.max(0, player.hp)) + '/' + player.maxHp, 121, 16.5, {
+      size: 6,
+      mono: true,
+      color: C.text,
+      align: 'right',
+    });
+
+    // Mini heart row + air-jump pips
+    const maxHearts = Math.min(8, player.maxHp);
+    for (let i = 0; i < maxHearts; i++) {
+      UI.heartIcon(12 + i * 8.2, 24.5, 6.2, i < Math.ceil(player.hp));
+    }
+    // Air-jump readiness pip (double jump)
+    const airReady = player.grounded || (player.jumpsLeft ?? 0) > 0;
+    Render.circle(116, 27.6, 2.2, {
+      fill: airReady ? C.secondary : 'rgba(100,115,150,0.35)',
+      border: airReady ? '#c8fbff' : 'rgba(130,152,200,0.22)',
+      borderW: 0.5,
+    });
+    Render.text('2J', 111, 24.7, { size: 5.2, mono: true, color: airReady ? C.secondary : C.textDim, align: 'right' });
+
+    // Key badge row (only on keyed levels)
     if (level.key) {
-      const ctx = Render.ctx;
-      const kx = 8, ky = 30;
-      ctx.fillStyle = hasKey ? C.primary : '#5a5a72';
-      ctx.fillRect(kx, ky, 3, 3);
-      ctx.fillRect(kx + 3, ky + 1, 4, 1);
-      ctx.fillRect(kx + 5, ky + 2, 1, 2);
-      Render.text(hasKey ? 'KEY OK' : 'KEY?', kx + 9, ky - 1, {
-        size: CONFIG.UI.sizeSmall,
-        color: hasKey ? C.success : C.textDim,
-        shadow: true,
+      UI.pill(12, 33, 52, 8.5, hasKey ? 'KEY READY' : 'FIND KEY', {
+        fill: hasKey ? 'rgba(30,68,40,0.85)' : 'rgba(42,36,20,0.82)',
+        border: hasKey ? C.success : C.primary,
+        color: hasKey ? C.success : C.primary,
+        size: 5.0,
       });
     }
 
-    // boss health bar: panel, phase notches (from the boss), top glint
-    if (world.boss && world.boss.hp > 0) {
+    // ---- Top-center: Boss Health Bar ----
+    if (isBoss) {
       const b = world.boss;
-      const bw = 220, bx = Math.round((Render.w - bw) / 2), by = 18;
-      Render.text(b.name ?? 'BOSS', Render.w / 2, 8, {
-        size: CONFIG.UI.sizeSmall, color: C.danger, align: 'center', shadow: true,
+      const bw = 186;
+      const bx = Render.w / 2 - bw / 2;
+      const by = 16;
+      const phaseCol = b.phase === 3 ? C.danger : b.phase === 2 ? C.warning : C.secondary;
+
+      UI.panel(bx - 6, 4, bw + 12, 22, {
+        r: 6,
+        fill: 'rgba(16, 10, 22, 0.84)',
+        border: b.phase === 3 ? C.danger : 'rgba(180,120,160,0.36)',
+        glow: b.phase === 3 ? C.danger : undefined,
+        blur: 10,
       });
-      Render.box(bx - 2, by - 2, bw + 4, 12, { fill: C.panel, border: C.panelLine });
-      Render.box(bx, by, bw, 8, { fill: '#24121a' });
-      const fw = Math.max(0, Math.round((bw - 2) * (b.hp / b.maxHp)));
-      Render.box(bx + 1, by + 1, fw, 6, { fill: C.danger });
-      if (fw > 0) {
-        Render.box(bx + 1, by + 1, fw, 1, { fill: 'rgba(255,255,255,0.30)' });
-      }
-      // phase notches at the boss's declared thresholds
+      Render.text((b.name ?? 'BOSS') + (b.phase === 3 ? ' · OVERDRIVE' : b.phase === 2 ? ' · PHASE 2' : ''),
+        Render.w / 2, 7.2, {
+          size: 6.2,
+          mono: true,
+          color: phaseCol,
+          align: 'center',
+          shadow: true,
+        });
+      UI.progressBar(bx, by, bw, 6.2, b.hp, b.maxHp, b.hpTrail ?? b.hp, {
+        color: phaseCol,
+        trailColor: 'rgba(255,255,255,0.72)',
+      });
       for (const n of b.notches ?? []) {
-        Render.box(bx + Math.round(bw * n / b.maxHp), by, 1, 8, { fill: '#24121a' });
+        const nx = bx + (bw * n) / b.maxHp;
+        Render.box(nx, by + 0.6, 1, 5, { fill: 'rgba(10,12,20,0.88)' });
       }
     }
 
-    Render.text('MOVE ARROWS/WASD   JUMP SPACE(x2)   FIRE X   SWAP 1-4/Q-E   ESC PAUSE', cx, Render.h - 16, {
-      size: CONFIG.UI.sizeSmall, color: C.textDim, align: 'center', shadow: true,
-    });
+    // ---- Top-right: Level Progress Rail ----
+    drawProgressRail(player, world, level, hasKey);
+
+    // ---- Bottom: Dynamic controls hint (always matches Weapons.count()) ----
+    const wCount = Weapons.count();
+    UI.hintBar('MOVE WASD/ARROWS   JUMP SPACE(×2)   FIRE X/F   SWAP 1-' + wCount + ' / Q-E / WHEEL   ESC PAUSE');
   }
 
-  /* ---- DOM weapon strip (below the canvas, never on top of it) ---- */
-  let barEl = null;      // cached #weaponbar element
-  let builtSig = '';     // weapons list signature (rebuild on change)
-  let lastActive = -1;   // active slot (highlight only on change)
+  /* ---- DOM weapon dock (below the canvas, clickable, live cooldown) ---- */
+  let barEl = null;
+  let builtSig = '';
+  let lastActive = -1;
+  let clickBound = false;
 
   function el() {
     if (!barEl) barEl = document.getElementById('weaponbar');
     return barEl;
   }
 
-  // show during play, hide in menus — and re-scale the canvas so
-  // the freed / claimed strip is respected immediately
+  function bindClick(e) {
+    if (clickBound || !e || typeof e.addEventListener !== 'function') return;
+    clickBound = true;
+    e.addEventListener('click', (ev) => {
+      const slot = ev.target && ev.target.closest ? ev.target.closest('.wslot') : null;
+      if (!slot) return;
+      const idx = Number(slot.getAttribute('data-i'));
+      const g = window.__game;
+      if (g && g.player && !Number.isNaN(idx)) {
+        g.player.switchWeapon(idx);
+      }
+    });
+  }
+
   function showWeaponBar(on) {
     const e = el();
     if (!e) return;
+    bindClick(e);
     e.classList.toggle('on', on);
     if (typeof Render !== 'undefined' && Render.resize) Render.resize();
   }
 
-  // cheap per-frame sync: rebuild slots only when the weapon list
-  // changes, move the active highlight only when the slot changes
   function weaponBar(player) {
     const e = el();
     if (!e || !e.classList.contains('on')) return;
+    bindClick(e);
     const names = Weapons.names();
     const sig = names.join(',');
-    if (sig !== builtSig) {
+    const root = (typeof window !== 'undefined' && window.__ASSET_ROOT) ? window.__ASSET_ROOT : '';
+
+    if (sig !== builtSig || !e.innerHTML) {
       builtSig = sig;
       lastActive = -1;
-      e.innerHTML = names.map((n, i) =>
-        '<div class="wslot" data-i="' + i + '">' +
-        '<span class="wkey">' + (i + 1) + '</span>' +
-        '<span class="wicon"></span>' +
-        '<span class="wname">' + n + '</span></div>').join('');
-      // color-coded icons: cartridge bar, or an upright blade for melee
-      const slots = e.querySelectorAll('.wslot');
-      for (let i = 0; i < slots.length; i++) {
+      e.innerHTML = names.map((n, i) => {
+        const key = Weapons.order[i];
         const def = Weapons.get(i);
-        const ic = slots[i].querySelector('.wicon');
-        ic.style.background = def.color;
-        if (def.melee) {
-          ic.style.width = '4px';
-          ic.style.height = '14px';
-        }
-      }
+        const iconSrc = root + 'assets/weapons/' + key + '.png';
+        return '<div class="wslot" data-i="' + i + '" title="' + n + ' (' + (i + 1) + ')">' +
+          '<span class="wkey">' + (i + 1) + '</span>' +
+          '<img class="wicon-img" src="' + iconSrc + '" alt="" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline-block\'">' +
+          '<span class="wicon" style="display:none;background:' + def.color + '"></span>' +
+          '<span class="wname">' + n + '</span>' +
+          '<span class="wcd"></span>' +
+          '</div>';
+      }).join('');
     }
+
+    const slots = e.querySelectorAll('.wslot');
     if (player && player.weapon !== lastActive) {
       lastActive = player.weapon;
-      const slots = e.querySelectorAll('.wslot');
       for (let i = 0; i < slots.length; i++) {
-        slots[i].classList.toggle('active', i === lastActive);
+        if (slots[i].classList) slots[i].classList.toggle('active', i === lastActive);
+      }
+    }
+
+    // Update live cooldown sweep bar on the active slot
+    if (player && slots.length > 0) {
+      const def = Weapons.get(player.weapon);
+      const pct = (def && def.fireRate > 0 && player.cooldown > 0)
+        ? Math.min(100, Math.round((player.cooldown / def.fireRate) * 100))
+        : 0;
+      for (let i = 0; i < slots.length; i++) {
+        const cdEl = slots[i].querySelector ? slots[i].querySelector('.wcd') : null;
+        if (cdEl && cdEl.style) cdEl.style.width = (i === player.weapon ? pct : 0) + '%';
       }
     }
   }

@@ -19,7 +19,7 @@ const ctxMock = {
   setTransform() {}, resetTransform() {},
   save() {}, restore() {}, translate() {}, scale() {}, rotate() {},
   beginPath() {}, arc() {}, ellipse() {}, stroke() {}, rect() {}, clip() {},
-  roundRect() {}, quadraticCurveTo() {}, setLineDash() {},
+  roundRect() {}, quadraticCurveTo() {}, bezierCurveTo() {}, setLineDash() {},
   moveTo() {}, lineTo() {}, closePath() {}, fill() {},
   drawImage() {},
   createPattern: () => ({}),
@@ -959,5 +959,34 @@ Enemies.clear();
 for (const th of ['grass', 'desert', 'mine', 'factory', 'boss', 'jungle', 'ice', 'sky', 'volcano', 'core']) {
   Backdrop.draw(th, 240, 20, 2.5);
 }
+
+/* ---------- phase 4 task 4.1: UI primitives & HD HUD ---------- */
+assert.strictEqual(typeof UI, 'object', 'UI module missing');
+Input.pointer.x = 50; Input.pointer.y = 50;
+assert.strictEqual(UI.hit({ x: 40, y: 40, w: 20, h: 20 }), true, 'UI.hit should match inside rect');
+assert.strictEqual(UI.hit({ x: 60, y: 60, w: 20, h: 20 }), false, 'UI.hit should reject outside rect');
+Input.pointer.x = 0; Input.pointer.y = 0;
+
+// HUD must dynamically show 1-6 (NOT hardcoded 1-4)
+const hudTexts = [];
+const origText = Render.text;
+Render.text = (s, ...rest) => { hudTexts.push(String(s)); return origText(s, ...rest); };
+HUD.draw({
+  player: Player.create(40, 200),
+  world: { w: 1200, h: 270, boss: null },
+  level: { name: 'TEST', theme: 'grass', exit: { x: 1100, y: 214 }, checkpoints: [], key: null },
+  levelIndex: 0,
+  hasKey: false,
+});
+Render.text = origText;
+assert.ok(hudTexts.some((t) => t.includes('1-6')), 'HUD hint must show dynamic 1-6, got: ' + hudTexts.join(' | '));
+assert.ok(!hudTexts.some((t) => t.includes('1-4')), 'HUD hint still has hardcoded 1-4');
+
+// DOM weaponBar rebuilds 6 clickable slots with .wcd cooldown indicator
+weaponBarState.on = true;
+weaponBarMock.innerHTML = '';
+HUD.weaponBar(Player.create(40, 200));
+assert.strictEqual((weaponBarMock.innerHTML.match(/data-i="/g) || []).length, 6, 'weaponBar must render 6 slots');
+assert.ok(weaponBarMock.innerHTML.includes('class="wcd"'), 'weaponBar slots missing .wcd cooldown bar');
 
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');
