@@ -4,41 +4,61 @@
  * simulates page navigation with a location stub and runs each page's
  * inline level-data script when the player "arrives" on it. */
 const fs = require('fs');
+const path = require('path');
 const vm = require('vm');
-const DIR = '/home/achraf/project testing/2d plat game';
+const DIR = path.resolve(__dirname, '..');
 
 /* ---------- browser stubs ---------- */
 const ctxMock = {
-  imageSmoothingEnabled: true, fillStyle: '', strokeStyle: '', lineWidth: 1,
+  imageSmoothingEnabled: true, imageSmoothingQuality: 'high',
+  fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: 'butt', lineJoin: 'miter',
+  shadowBlur: 0, shadowColor: 'transparent',
+  globalCompositeOperation: 'source-over',
   font: '', textAlign: '', textBaseline: '', globalAlpha: 1,
-  fillRect() {}, strokeRect() {}, fillText() {},
-  save() {}, restore() {}, translate() {}, scale() {},
-  beginPath() {}, arc() {}, stroke() {}, // slash arcs (sword strike motion)
-  moveTo() {}, lineTo() {}, closePath() {}, fill() {}, // backdrop hills
-  drawImage() {},                                    // (future) sprites
+  fillRect() {}, strokeRect() {}, fillText() {}, clearRect() {},
+  setTransform() {}, resetTransform() {},
+  save() {}, restore() {}, translate() {}, scale() {}, rotate() {},
+  beginPath() {}, arc() {}, ellipse() {}, stroke() {}, rect() {}, clip() {},
+  roundRect() {}, quadraticCurveTo() {}, setLineDash() {},
+  moveTo() {}, lineTo() {}, closePath() {}, fill() {},
+  drawImage() {},
+  createPattern: () => ({}),
   createLinearGradient: () => ({ addColorStop() {} }),  // skies
   createRadialGradient: () => ({ addColorStop() {} }),  // fx vignette
 };
-const canvasMock = { getContext: () => ctxMock, style: {}, width: 0, height: 0 };
+const canvasMock = {
+  getContext: () => ctxMock,
+  getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+  addEventListener() {},
+  style: {}, width: 1280, height: 720,
+};
 // the DOM weapon strip records toggle calls so asserts can verify it
 const weaponBarState = {};
 const weaponBarMock = {
   classList: {
     toggle(c, v) { weaponBarState[c] = v; },
-    contains: () => false,
+    contains: (c) => Boolean(weaponBarState[c]),
   },
   innerHTML: '',
+  dataset: {},
+  addEventListener() {},
   querySelectorAll: () => [],
-  offsetHeight: 40,
+  offsetHeight: 48,
 };
 globalThis.document = {
+  readyState: 'complete',
   getElementById: (id) =>
     id === 'game' ? canvasMock : id === 'weaponbar' ? weaponBarMock : null,
+  createElement: () => ({
+    width: 0, height: 0,
+    getContext: () => ctxMock,
+  }),
 };
 globalThis.window = globalThis;
 globalThis.innerWidth = 1440;
 globalThis.innerHeight = 810;
-globalThis.location = { href: '' }; // navigation stub (screens/pages set href)
+globalThis.devicePixelRatio = 1;
+globalThis.location = { href: '', pathname: '/index.html', search: '' }; // navigation stub (screens/pages set href)
 const store = {};
 globalThis.localStorage = {
   getItem: (k) => (k in store ? store[k] : null),
