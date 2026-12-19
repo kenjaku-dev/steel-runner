@@ -28,6 +28,7 @@ const CONFIG = {
     w: 12, h: 16,
     speed: 110,         // max run speed px/s
     accel: 900,         // ground acceleration px/s²
+    airAccel: 760,      // responsive mid-air steering px/s²
     friction: 1000,     // ground deceleration px/s²
     jumpVel: 245,       // initial jump impulse px/s
     maxJumps: 2,        // double jump: ground jump + one mid-air jump

@@ -43,7 +43,7 @@ const HUD = (() => {
     Render.circle(rx + railW * prog, trackY + 1.1, 2.5, { fill: '#ffffff', border: C.secondary, borderW: 0.9 });
   }
 
-  function draw({ player, world, level, levelIndex, hasKey, showHint = true }) {
+  function draw({ player, world, level, levelIndex, hasKey, showHint = true, streak = 0 }) {
     const C = CONFIG.COLORS;
     const isBoss = Boolean(world.boss && world.boss.hp > 0);
 
@@ -133,6 +133,17 @@ const HUD = (() => {
 
     // ---- Top-right: Level Progress Rail ----
     drawProgressRail(player, world, level, hasKey);
+
+    // Kill streak pill (appears subtly when chaining defeats without damage)
+    if (streak >= 2) {
+      const rightPad = Settings.data.showFps ? 52 : 8;
+      UI.pill(Render.w - rightPad - 46, 22, 46, 10, 'STREAK ×' + streak, {
+        fill: 'rgba(48, 36, 14, 0.85)',
+        border: C.primary,
+        color: C.primary,
+        size: 4.9,
+      });
+    }
 
     // ---- Bottom: Dynamic controls hint (hidden behind pause/gameover overlays) ----
     if (showHint) {

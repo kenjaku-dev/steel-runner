@@ -30,9 +30,36 @@ const Assets = (() => {
     seeker:  { w: 12.2, h: 7.0, gripX: 0.34, gripY: 0.65, handX: 10.0, handY: 7.4, melee: false },
   };
 
+  const PLAYER_FRAMES = [
+    'player',
+    'player_run1', 'player_run2', 'player_run3',
+    'player_jump', 'player_fall',
+    'player_attack', 'player_hurt',
+  ];
+
+  // Measured logical hand grip anchors (relative to 12x16 player box)
+  // so held weapons track the painted Nano Banana hand on every pose.
+  const PLAYER_HANDS = {
+    player:        { hx: 10.6, hy: 7.6 },
+    player_run1:   { hx: 11.8, hy: 6.6 },
+    player_run2:   { hx: 10.5, hy: 6.1 },
+    player_run3:   { hx: 12.3, hy: 5.8 },
+    player_jump:   { hx: 11.8, hy: 3.8 },
+    player_fall:   { hx: 11.8, hy: 6.0 },
+    player_attack: { hx: 13.6, hy: 6.2 },
+    player_hurt:   { hx: 10.2, hy: 7.2 },
+  };
+
   const PATHS = {
     bg_menu:       'assets/maps/bg_menu.jpg',
     player:        'assets/sprites/player.png',
+    player_run1:   'assets/sprites/player_run1.png',
+    player_run2:   'assets/sprites/player_run2.png',
+    player_run3:   'assets/sprites/player_run3.png',
+    player_jump:   'assets/sprites/player_jump.png',
+    player_fall:   'assets/sprites/player_fall.png',
+    player_attack: 'assets/sprites/player_attack.png',
+    player_hurt:   'assets/sprites/player_hurt.png',
     boss_guardian: 'assets/sprites/boss_guardian.png',
     boss_wraith:   'assets/sprites/boss_wraith.png',
     key:           'assets/props/key.png',
@@ -84,7 +111,7 @@ const Assets = (() => {
 
   function preloadLevel(level, isBoss) {
     if (!level) return;
-    const keys = ['player', 'key', 'heart'];
+    const keys = [...PLAYER_FRAMES, 'key', 'heart'];
     if (level.theme) {
       keys.push('bg_' + level.theme, 'tile_' + level.theme);
     }
@@ -164,6 +191,8 @@ const Assets = (() => {
     THEME_LIST,
     ENEMY_FILES,
     WEAPON_ANCHORS,
+    PLAYER_FRAMES,
+    PLAYER_HANDS,
     get ready() { return pending === 0; },
   };
 })();

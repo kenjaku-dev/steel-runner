@@ -134,6 +134,9 @@ const Enemies = (() => {
       Sound.play('enemyDie');
       const idx = list.indexOf(e);
       if (idx >= 0) list.splice(idx, 1);
+      if (typeof window !== 'undefined' && window.ScreenGame && ScreenGame.onEnemyKill) {
+        ScreenGame.onEnemyKill(e);
+      }
       return;
     }
     // Non-fatal hit: apply micro-hitstun and directional knockback
@@ -339,6 +342,25 @@ const Enemies = (() => {
       const isPunishableStun = e.type === 'charger' && e.state === 'stun';
       if (p && !isPunishableStun && Physics.overlap(e, p)) {
         p.hurt(e.dmg, e.x + e.w / 2 < p.x + p.w / 2 ? 1 : -1);
+      }
+    }
+
+    // Gentle anti-stack separation between overlapping ground walkers/hoppers
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (a.type !== 'walker' && a.type !== 'hopper') continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (b.type !== 'walker' && b.type !== 'hopper') continue;
+        if (Math.abs(a.y - b.y) > 8) continue;
+        const dx = (b.x + b.w / 2) - (a.x + a.w / 2);
+        const minSep = (a.w + b.w) * 0.55;
+        if (Math.abs(dx) < minSep) {
+          const push = (minSep - Math.abs(dx)) * 0.25;
+          const dir = dx >= 0 ? 1 : -1;
+          a.x -= dir * push;
+          b.x += dir * push;
+        }
       }
     }
 

@@ -9,6 +9,21 @@ const ScreenGame = (() => {
   let hasKey = false, victory = false, introT = 0;
   let activated;
   let collected;
+  let kills = 0, streak = 0;
+  let drops = [];
+
+  function onEnemyKill(e) {
+    kills++;
+    streak++;
+    // Fair aggressive-play recovery: every 5th kill drops a temporary +1 HP heart when hurt
+    if (player && player.hp < player.maxHp && kills % 5 === 0 && e) {
+      drops.push({ x: e.x + e.w / 2 - 4, y: e.y - 2, vy: -90, ttl: 8.0, t: 0 });
+    }
+  }
+
+  function onPlayerHurt() {
+    streak = 0;
+  }
 
   function fromLevelSelect() {
     try {
@@ -26,6 +41,9 @@ const ScreenGame = (() => {
     introT = 1.6;
     activated = new Set();
     collected = new Set();
+    kills = 0;
+    streak = 0;
+    drops = [];
 
     // Previewing a later stage from Level Select does not jump CONTINUE ahead
     if (!fromLevelSelect()) {
@@ -182,6 +200,30 @@ const ScreenGame = (() => {
       Sound.play('heal');
     }
 
+    // temporary kill-drop heart orbs
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const dr = drops[i];
+      dr.t += dt;
+      dr.ttl -= dt;
+      dr.vy = Math.min(dr.vy + 320 * dt, 160);
+      dr.y += dr.vy * dt;
+      for (const s of world.solids) {
+        if (s.wall) continue;
+        if (dr.x + 8 > s.x && dr.x < s.x + s.w && dr.y + 8 >= s.y && dr.y <= s.y + 10 && dr.vy > 0) {
+          dr.y = s.y - 8;
+          dr.vy = 0;
+        }
+      }
+      if (dr.ttl <= 0) { drops.splice(i, 1); continue; }
+      if (Physics.overlap(player, { x: dr.x, y: dr.y, w: 9, h: 9 }) && player.hp < player.maxHp) {
+        player.hp = Math.min(player.maxHp, player.hp + 1);
+        Particles.burst(dr.x + 4, dr.y + 4, 8, CONFIG.COLORS.success, { speed: 68 });
+        Fx.dmg(dr.x + 4, dr.y, '+1', CONFIG.COLORS.success);
+        Sound.play('heal');
+        drops.splice(i, 1);
+      }
+    }
+
     if (Input.cancel()) {
       Sound.play('pause');
       Game.switchTo('pause');
@@ -324,6 +366,15 @@ const ScreenGame = (() => {
       }
     }
 
+    // temporary kill-drop heart orbs
+    for (const dr of drops) {
+      if (dr.ttl < 2.0 && Math.floor(dr.t * 14) % 2 === 0) continue;
+      const bob = Math.sin(tNow * 5 + dr.x) * 1.4;
+      drawLightPool(ctx, dr.x + 4, dr.y + 4 + bob, 12, C.success, 0.25);
+      if (hImg) Render.sprite(hImg, dr.x + 4, dr.y + 4 + bob, 8.8, 8.4, { anchorX: 0.5, anchorY: 0.5 });
+      else Render.circle(dr.x + 4, dr.y + 4 + bob, 3, { fill: C.danger });
+    }
+
     // Exit portal
     const locked = doorLocked();
     const d = doorRect();
@@ -365,7 +416,7 @@ const ScreenGame = (() => {
     Fx.drawWorld(ctx);
     ctx.restore();
 
-    HUD.draw({ player, world, level, levelIndex, hasKey, showHint });
+    HUD.draw({ player, world, level, levelIndex, hasKey, showHint, streak });
     HUD.weaponBar(player);
     Fx.draw();
   }
@@ -397,6 +448,6 @@ const ScreenGame = (() => {
     }
   }
 
-  return { enter, update, draw, drawFrame };
+  return { enter, update, draw, drawFrame, onEnemyKill, onPlayerHurt };
 })();
 window.ScreenGame = ScreenGame;

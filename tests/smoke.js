@@ -1170,4 +1170,40 @@ assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRa
   Input.endFrame();
 }
 
+/* ---------- player Nano Banana frames & gameplay polish ---------- */
+{
+  // Asset manifest declares all 8 player frames + per-frame hand anchors
+  assert.ok(Array.isArray(Assets.PLAYER_FRAMES), 'Assets.PLAYER_FRAMES missing');
+  assert.strictEqual(Assets.PLAYER_FRAMES.length, 8, 'must declare 8 distinct player frames');
+  for (const k of Assets.PLAYER_FRAMES) {
+    assert.strictEqual(typeof Assets.PLAYER_HANDS[k], 'object', 'missing hand anchor for ' + k);
+  }
+
+  // Player animation state machine selects correct pose for every state
+  const ap = Player.create(100, 230);
+  ap.grounded = true; ap.vx = 0; ap.vy = 0;
+  assert.strictEqual(ap.animState(), 'idle', 'standing still must select idle');
+  ap.vx = 90; ap.runPhase = 0;
+  assert.strictEqual(ap.animState(), 'run1', 'runPhase 0 must select run1');
+  ap.runPhase = 1;
+  assert.strictEqual(ap.animState(), 'run2', 'runPhase 1 must select run2');
+  ap.runPhase = 2;
+  assert.strictEqual(ap.animState(), 'run3', 'runPhase 2 must select run3');
+  ap.grounded = false; ap.vy = -120;
+  assert.strictEqual(ap.animState(), 'jump', 'rising airborne must select jump');
+  ap.vy = 120;
+  assert.strictEqual(ap.animState(), 'fall', 'falling airborne must select fall');
+  ap.slashAnimT = 0.1;
+  assert.strictEqual(ap.animState(), 'attack', 'attacking must override to attack pose');
+  ap.hitFlash = 0.1;
+  assert.strictEqual(ap.animState(), 'hurt', 'hurt hitFlash must override to hurt pose');
+
+  // Ground enemy anti-stack separation nudges two overlapping walkers apart
+  Enemies.spawnAll([{ type: 'walker', x: 200, y: 236 }, { type: 'walker', x: 200, y: 236 }], 0);
+  const [wa, wb] = Enemies.list();
+  Enemies.update(1 / 60, { w: 600, h: 270, solids: [{ x: 0, y: 246, w: 600, h: 24 }], player: Player.create(500, 230) });
+  assert.ok(Math.abs(wa.x - wb.x) > 0.3, 'overlapping walkers must separate cleanly');
+  Enemies.clear();
+}
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

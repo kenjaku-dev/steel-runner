@@ -189,6 +189,8 @@ const Player = (() => {
       spinT: 0,         // double-jump 360° flip remaining
       turnT: 0,         // snappy facing-flip squash timer
       stepT: 0,         // running footstep dust timer
+      runTimer: 0,      // frame cadence accumulator
+      runPhase: 0,      // index into ['run1','run2','run3','run2']
       ghostT: 0,
       ghosts: [],
       maxHp, hp: maxHp, hpTrail: maxHp,
@@ -201,9 +203,22 @@ const Player = (() => {
       checkpoint: null,
       scarf: makeScarf(x + P.w / 2, y + 6),
 
+      animState() {
+        if (this.hitFlash > 0) return 'hurt';
+        if (this.slashAnimT > 0 || this.lungeT > 0 || this.recoilT > 0.08) return 'attack';
+        if (!this.grounded) return this.vy < 0 ? 'jump' : 'fall';
+        if (Math.abs(this.vx) > 8) {
+          const seq = ['run1', 'run2', 'run3', 'run2'];
+          return seq[this.runPhase % seq.length];
+        }
+        return 'idle';
+      },
+
       pushGhost(color = '#4fd6e0') {
         if (this.ghosts.length >= 6) this.ghosts.shift();
-        this.ghosts.push({ x: this.x, y: this.y, facing: this.facing, life: 0.18, life0: 0.18, color });
+        const st = this.animState();
+        const frameKey = st === 'idle' ? 'player' : 'player_' + st;
+        this.ghosts.push({ x: this.x, y: this.y, facing: this.facing, frameKey, life: 0.18, life0: 0.18, color });
       },
 
       update(dt, world) {
@@ -248,7 +263,8 @@ const Player = (() => {
             this.facing = runDir;
           }
           const reversing = this.grounded && Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== runDir;
-          this.vx += runDir * P.accel * (reversing ? F.turnAccelMult : 1) * dt;
+          const baseAccel = this.grounded ? P.accel : (P.airAccel ?? P.accel * 0.85);
+          this.vx += runDir * baseAccel * (reversing ? F.turnAccelMult : 1) * dt;
           if (reversing && Math.abs(this.vx) > 45 && this.turnDustT <= 0) {
             Particles.puff(this.x + this.w / 2, this.y + this.h);
             this.turnDustT = 0.14;
@@ -261,11 +277,19 @@ const Player = (() => {
         if (this.vx > maxVx) this.vx = maxVx;
         if (this.vx < -maxVx) this.vx = -maxVx;
 
-        // Running footstep dust rhythm
-        if (this.grounded && Math.abs(this.vx) > 65 && this.stepT <= 0) {
-          this.stepT = 0.22;
-          Particles.smoke(this.x + this.w / 2 - this.facing * 3, this.y + this.h - 0.5,
-            -this.facing * 12, -8, 0.22, 'rgba(195,205,225,0.65)', 1.8, 10);
+        // Frame-synced run cycle (run1 -> run2 -> run3 -> run2) + contact dust
+        if (this.grounded && Math.abs(this.vx) > 8) {
+          const prevPhase = this.runPhase;
+          const rate = 6.5 + (Math.abs(this.vx) / P.speed) * 5.0;
+          this.runTimer += dt * rate;
+          this.runPhase = Math.floor(this.runTimer) % 4;
+          if (this.runPhase !== prevPhase && this.runPhase === 0 && Math.abs(this.vx) > 50) {
+            Particles.smoke(this.x + this.w / 2 - this.facing * 3, this.y + this.h - 0.5,
+              -this.facing * 12, -8, 0.22, 'rgba(195,205,225,0.65)', 1.8, 10);
+          }
+        } else {
+          this.runTimer = 0;
+          this.runPhase = 0;
         }
 
         // weapons: select (1..N, Q/E, wheel) + fire
@@ -417,6 +441,9 @@ const Player = (() => {
         this.hitFlash = 0.12;
         this.vx = (fromDir || 1) * 45;
         this.vy = -40;
+        if (typeof window !== 'undefined' && window.ScreenGame && ScreenGame.onPlayerHurt) {
+          ScreenGame.onPlayerHurt();
+        }
         Sound.play('hurt');
         Camera.shake(2.6, 0.22);
         Fx.hit();
@@ -480,10 +507,12 @@ const Player = (() => {
         ctx.restore();
       },
 
-      drawHeldWeapon(ctx, wKey, wdef) {
+      drawHeldWeapon(ctx, wKey, wdef, handAnchor = null) {
         const anc = (typeof Assets !== 'undefined' && Assets.WEAPON_ANCHORS[wKey]) || {
           w: 10, h: 5, gripX: 0.25, gripY: 0.5, handX: 10, handY: 7.8, melee: false,
         };
+        const hx = handAnchor ? handAnchor.hx : anc.handX;
+        const hy = handAnchor ? handAnchor.hy : anc.handY;
         const img = typeof Assets !== 'undefined' ? Assets.get('weapon_' + wKey) : null;
         let recoilX = 0, recoilY = 0, rot = 0;
         const popScale = this.swapPop > 0 ? 1 + (this.swapPop / 0.14) * 0.22 : 1;
@@ -524,7 +553,7 @@ const Player = (() => {
           ctx.translate(this.w / 2 + 1.5, 4.2 - recoilX * 0.65);
           ctx.rotate(-Math.PI / 2 + rot * 0.65);
         } else {
-          ctx.translate(anc.handX + recoilX, anc.handY + recoilY);
+          ctx.translate(hx + recoilX, hy + recoilY);
           ctx.rotate(rot);
         }
         ctx.scale(popScale, popScale);
@@ -541,18 +570,27 @@ const Player = (() => {
       draw(ctx, alpha = 1, solids = null) {
         const x = this.prevX + (this.x - this.prevX) * alpha;
         const y = this.prevY + (this.y - this.prevY) * alpha;
-        const hd = typeof Assets !== 'undefined' ? Assets.get('player') : null;
-        const hdFlash = (this.hitFlash > 0 && typeof Assets !== 'undefined') ? Assets.flash('player') : null;
+        const state = this.animState();
+        const frameKey = state === 'idle' ? 'player' : 'player_' + state;
+        const isAlignedCanvas = frameKey !== 'player';
+        const frameImg = typeof Assets !== 'undefined' ? (Assets.get(frameKey) || Assets.get('player')) : null;
+        const actualKey = (typeof Assets !== 'undefined' && Assets.get(frameKey)) ? frameKey : 'player';
+        const hdFlash = (this.hitFlash > 0 && typeof Assets !== 'undefined') ? Assets.flash(actualKey) : null;
+        const handAnchor = (typeof Assets !== 'undefined' && Assets.PLAYER_HANDS) ? Assets.PLAYER_HANDS[actualKey] : null;
 
-        // Ghost afterimages behind player
-        if (hd && this.ghosts.length > 0) {
+        // Ghost afterimages behind player (exact pose frame!)
+        if (frameImg && this.ghosts.length > 0) {
           for (const g of this.ghosts) {
             const gt = Math.max(0, g.life / g.life0);
+            const gi = (typeof Assets !== 'undefined' && Assets.get(g.frameKey)) || frameImg;
+            const aligned = gi && g.frameKey !== 'player' && Assets.get(g.frameKey);
+            const dw = aligned ? 24.4 : 13.6;
+            const dh = aligned ? 22.9 : 19.6;
+            const dy = aligned ? 1.0 : 0;
             ctx.save();
             ctx.globalAlpha = gt * 0.28;
             ctx.globalCompositeOperation = 'lighter';
-            const drawH = 19.6, drawW = drawH * (111 / 160);
-            Render.sprite(hd, g.x + this.w / 2, g.y + this.h, drawW, drawH, {
+            Render.sprite(gi, g.x + this.w / 2, g.y + this.h + dy, dw, dh, {
               flipX: g.facing < 0, anchorX: 0.5, anchorY: 1,
             });
             ctx.restore();
@@ -579,27 +617,26 @@ const Player = (() => {
         ctx.globalAlpha = invAlpha;
         this.drawScarf(ctx);
 
+        // With dedicated Nano Banana pose frames, keep subtle micro-motion only (no cartoonish over-tilt!)
+        const useFrames = Boolean(isAlignedCanvas && Assets.get(frameKey));
         const moving = this.grounded && Math.abs(this.vx) > 6;
-        const speedFrac = Math.min(1, Math.abs(this.vx) / CONFIG.PLAYER.speed);
-        const bob = moving ? Math.abs(Math.sin(this.animT * 14)) * -1.4 * speedFrac : Math.sin(this.animT * 3) * 0.35;
-        let tilt = moving ? (0.10 * speedFrac) : (!this.grounded ? (this.vy < 0 ? -0.09 : 0.09) : 0);
-        if (this.recoilT > 0 && this.recoilKind === 'shotgun') tilt -= 0.14;
-        else if (this.recoilT > 0 && this.recoilKind === 'laser') tilt -= 0.09;
-        else if (this.lungeT > 0) tilt += 0.18;
+        const bob = useFrames
+          ? (state === 'idle' ? Math.sin(this.animT * 3) * 0.3 : 0)
+          : (moving ? Math.abs(Math.sin(this.animT * 14)) * -1.4 : Math.sin(this.animT * 3) * 0.35);
+        let tilt = useFrames ? 0 : (moving ? 0.08 : (!this.grounded ? (this.vy < 0 ? -0.08 : 0.08) : 0));
+        if (this.recoilT > 0 && this.recoilKind === 'shotgun') tilt -= 0.09;
+        else if (this.recoilT > 0 && this.recoilKind === 'laser') tilt -= 0.05;
 
         let sx = 1, sy = 1;
         if (this.landT > 0) {
           const lp = this.landT / 0.14;
-          sx = 1 + lp * 0.24;
-          sy = 1 - lp * 0.22;
-        } else if (!this.grounded && this.vy < -80) {
+          sx = 1 + lp * 0.22;
+          sy = 1 - lp * 0.18;
+        } else if (!useFrames && !this.grounded && this.vy < -80) {
           sx = 0.90; sy = 1.10;
-        } else if (!this.grounded && this.vy > 110) {
-          sx = 0.93; sy = 1.07;
         }
-        // Snappy facing-flip squash
         if (this.turnT > 0) {
-          sx *= 0.62 + (1 - this.turnT / 0.085) * 0.38;
+          sx *= 0.66 + (1 - this.turnT / 0.085) * 0.34;
         }
 
         const spinAngle = this.spinT > 0 ? (1 - this.spinT / 0.28) * Math.PI * 2 : 0;
@@ -614,11 +651,18 @@ const Player = (() => {
         ctx.rotate(tilt);
         ctx.translate(-this.w / 2, -this.h + bob);
 
-        if (hd) {
-          const drawH = 19.6;
-          const drawW = drawH * (111 / 160);
-          ctx.drawImage(hdFlash || hd, (this.w - drawW) / 2, this.h - drawH, drawW, drawH);
-          this.drawHeldWeapon(ctx, wKey, wdef);
+        if (frameImg) {
+          if (actualKey === 'player') {
+            const drawH = 19.6;
+            const drawW = drawH * (111 / 160);
+            ctx.drawImage(hdFlash || frameImg, (this.w - drawW) / 2, this.h - drawH, drawW, drawH);
+          } else {
+            // Aligned 192x180 canvas with BASELINE_Y=172 -> feet lock subpixel-flush to y+h
+            const drawW = 24.4;
+            const drawH = 22.9;
+            ctx.drawImage(hdFlash || frameImg, (this.w - drawW) / 2, this.h - drawH + 1.0, drawW, drawH);
+          }
+          this.drawHeldWeapon(ctx, wKey, wdef, handAnchor);
         } else {
           let frame;
           if (!this.grounded) frame = FRAMES.jump;
