@@ -16,6 +16,21 @@ const LevelLoader = (() => {
   const PROGRESS_KEY = 'steel-runner.progress.v1';
   const MAX_LEVEL = 10;
 
+  // Authoritative 10-world metadata catalog for hub Level Select
+  // (individual levelN.html pages do not execute on index.html)
+  const CATALOG = [
+    { slot: 0, level: 1,  name: 'FIRST STEPS',     theme: 'grass',   boss: false },
+    { slot: 1, level: 2,  name: 'DESERT OUTPOST',  theme: 'desert',  boss: false },
+    { slot: 2, level: 3,  name: 'CRYSTAL MINES',   theme: 'mine',    boss: false },
+    { slot: 3, level: 4,  name: 'IRON FACTORY',    theme: 'factory', boss: false },
+    { slot: 4, level: 5,  name: 'GUARDIAN GATE',   theme: 'boss',    boss: true },
+    { slot: 5, level: 6,  name: 'CANOPY OUTPOST',  theme: 'jungle',  boss: false },
+    { slot: 6, level: 7,  name: 'GLACIER VAULT',   theme: 'ice',     boss: false },
+    { slot: 7, level: 8,  name: 'SKY ARCHIPELAGO', theme: 'sky',     boss: false },
+    { slot: 8, level: 9,  name: 'MAGMA WORKS',     theme: 'volcano', boss: false },
+    { slot: 9, level: 10, name: 'THE IRON CORE',   theme: 'core',    boss: true },
+  ];
+
   function progress() {
     try {
       return Math.max(1, Math.min(MAX_LEVEL, Number(localStorage.getItem(PROGRESS_KEY)) || 1));
@@ -118,7 +133,7 @@ const LevelLoader = (() => {
   }
 
   return {
-    LEVELS, THEMES, register, solo, get, count, isBoss, go, next,
+    LEVELS, THEMES, CATALOG, register, solo, get, count, isBoss, go, next,
     progress, saveProgress,
     get current() { return index; },
   };

@@ -1,41 +1,52 @@
 /* =============================================================
- * boot.js — SINGLE SOURCE of engine script load order.
+ * boot.js — SINGLE SOURCE of engine script load order & HD shell.
  * Every page includes ONLY this file: it writes the styles +
- * canvas + all engine scripts in order. document.write during
- * parsing is synchronous, so this works from file:// with zero
- * build tools. Add a game file = add ONE line to SCRIPTS.
- *
- * Works from the root (index.html) AND from levels/*.html pages:
- * the "../" prefix is auto-detected from the page URL.
- *
- * NOTE: main.js defers its boot until DOMContentLoaded, so a page's
- * inline level-data script (parsed after boot.js) always runs first.
+ * canvas + weapon dock + all engine scripts in order. Works from
+ * file:// on both index.html and levels/*.html pages.
  * ============================================================= */
 (function () {
-  // pages living inside levels/ need one ".." to reach the root files
-  const here = (location.pathname.split('/').pop() || '');
-  const ROOT = here.startsWith('level') ? '../' : '';
+  const pathStr = String(location.pathname || '');
+  const here = (pathStr.split('/').pop() || '');
+  const ROOT = (pathStr.includes('/levels/') || here.startsWith('level')) ? '../' : '';
+  window.__ASSET_ROOT = ROOT;
 
   const STYLE =
-    'html,body{margin:0;padding:0;height:100%;background:#0b0b14;overflow:hidden}' +
-    'body{display:flex;flex-direction:column;align-items:center;justify-content:center}' +
-    'canvas{image-rendering:pixelated;image-rendering:crisp-edges;background:#0f0f1b}' +
-    // weapon strip: a REAL DOM element below the canvas (never drawn
-    // over the game screen) — show/hide via the .on class
-    '#weaponbar{display:none;gap:8px;margin-top:12px;font-family:monospace;user-select:none;' +
-    'flex-wrap:wrap;justify-content:center;max-width:100%}' +
+    'html,body{margin:0;padding:0;height:100%;overflow:hidden;' +
+    'background:radial-gradient(circle at 50% 35%,#151b33 0%,#090b14 68%,#05060b 100%);' +
+    'font-family:"Segoe UI","Inter",system-ui,-apple-system,"Trebuchet MS",sans-serif}' +
+    'body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}' +
+    '#game{display:block;border-radius:10px;background:#0a0c16;' +
+    'box-shadow:0 18px 54px rgba(0,0,0,0.68),0 0 0 1px rgba(130,152,200,0.22);' +
+    'cursor:default;touch-action:none}' +
+    '#weaponbar{display:none;gap:8px;padding:6px 10px;user-select:none;' +
+    'flex-wrap:wrap;justify-content:center;max-width:96vw;' +
+    'background:rgba(12,16,30,0.78);backdrop-filter:blur(10px);' +
+    'border:1px solid rgba(130,152,200,0.24);border-radius:12px;' +
+    'box-shadow:0 10px 30px rgba(0,0,0,0.5)}' +
     '#weaponbar.on{display:flex}' +
-    '.wslot{display:flex;align-items:center;gap:7px;padding:5px 12px;background:#141426;' +
-    'border:2px solid #3a3a66;color:#8a8ab0;font-weight:bold;font-size:14px;letter-spacing:1px}' +
-    '.wslot.active{background:#2a2410;border-color:#ffd23f;color:#e8e8f0;' +
-    'box-shadow:0 0 10px rgba(255,210,63,0.30)}' +
-    '.wkey{background:#3a3a66;color:#e8e8f0;padding:1px 6px;font-size:12px}' +
-    '.wslot.active .wkey{background:#ffd23f;color:#0f0f1b}' +
-    '.wicon{width:14px;height:8px;image-rendering:pixelated;flex:none}';
+    '.wslot{position:relative;overflow:hidden;display:flex;align-items:center;gap:7px;' +
+    'padding:6px 12px;border-radius:8px;cursor:pointer;' +
+    'background:rgba(24,30,52,0.78);border:1px solid rgba(130,152,200,0.22);' +
+    'color:#93a0bd;font-weight:700;font-size:12px;letter-spacing:0.06em;' +
+    'transition:transform .14s ease,border-color .14s ease,background .14s ease,box-shadow .14s ease}' +
+    '.wslot:hover{transform:translateY(-1px);border-color:rgba(255,210,63,0.45);color:#e8eeff}' +
+    '.wslot.active{transform:translateY(-2px);background:rgba(48,39,18,0.92);' +
+    'border-color:#ffd23f;color:#fff7db;box-shadow:0 0 16px rgba(255,210,63,0.28)}' +
+    '.wcd{position:absolute;left:0;bottom:0;height:3px;width:0%;' +
+    'background:linear-gradient(90deg,#ffd23f,#ff9f45);opacity:0.9;pointer-events:none}' +
+    '.wkey{display:inline-flex;align-items:center;justify-content:center;' +
+    'min-width:18px;height:18px;padding:0 5px;border-radius:5px;' +
+    'background:rgba(130,152,200,0.2);color:#d7e0f5;font-size:11px;' +
+    'font-family:"JetBrains Mono","Cascadia Mono",ui-monospace,monospace}' +
+    '.wslot.active .wkey{background:#ffd23f;color:#0a0c16}' +
+    '.wicon{width:18px;height:10px;border-radius:2px;flex:none}' +
+    '.wicon-img{width:22px;height:14px;object-fit:contain;flex:none;' +
+    'filter:drop-shadow(0 1px 2px rgba(0,0,0,0.65))}' +
+    '.wname{white-space:nowrap}';
 
   const SCRIPTS = [
     'config/game.config.js', 'config/settings.js',
-    'systems/input.js', 'systems/render.js',
+    'systems/input.js', 'systems/render.js', 'systems/assets.js',
     'systems/backdrop.js', 'systems/fx.js',
     'systems/physics.js', 'systems/camera.js',
     'weapons/defs.js', 'weapons/pistol.js', 'weapons/shotgun.js',
@@ -51,7 +62,7 @@
   ];
 
   document.write('<style>' + STYLE + '</style>');
-  document.write('<canvas id="game" width="480" height="270"></canvas>');
+  document.write('<canvas id="game" width="1280" height="720"></canvas>');
   document.write('<div id="weaponbar"></div>');
   for (const s of SCRIPTS) {
     document.write('<script src="' + ROOT + s + '"><\/script>');

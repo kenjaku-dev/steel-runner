@@ -8,9 +8,11 @@ const Settings = (() => {
   const DEFAULTS = {
     musicVol: 6,          // 0..10
     sfxVol: 8,            // 0..10
-    screenShake: true,    // camera shake on impacts
-    showFps: false,       // FPS counter top-right
+    screenShake: true,    // trauma camera shake on impacts
+    showFps: false,       // FPS counter pill top-right
     difficulty: 'normal', // easy | normal | hard  (CONFIG.DIFFICULTY)
+    crtOverlay: false,    // optional subtle CRT scanlines (off for clean HD)
+    showDmgNums: true,    // floating world-space damage numbers
   };
 
   let data = { ...DEFAULTS };

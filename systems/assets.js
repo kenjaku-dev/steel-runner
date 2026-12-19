@@ -1,0 +1,170 @@
+/* =============================================================
+ * systems/assets.js — non-blocking HD asset loader + caches.
+ * Hides file:// root prefixing, Image readiness, pattern caching,
+ * and source-atop white-silhouette hit-flash generation behind a
+ * tiny interface. Safe no-op in headless Node tests (returns null).
+ * ============================================================= */
+const Assets = (() => {
+  const THEME_LIST = [
+    'grass', 'desert', 'mine', 'factory', 'boss',
+    'jungle', 'ice', 'sky', 'volcano', 'core',
+  ];
+
+  const ENEMY_FILES = {
+    walker:  'assets/sprites/enemy_walker.png',
+    flyer:   'assets/sprites/enemy_flyer.png',
+    turret:  'assets/sprites/enemy_turret.png',
+    hopper:  'assets/sprites/enemy_hopper.png',
+    bomber:  'assets/sprites/enemy_bomber.png',
+    charger: 'assets/sprites/enemy_charger.png',
+  };
+
+  // Relative draw geometry (logical px) for overlaying right-facing
+  // weapons onto the unarmed player sprite's forward hand.
+  const WEAPON_ANCHORS = {
+    pistol:  { w: 10, h: 6,  gripX: 0.22, gripY: 0.58, handX: 9.0, handY: 8.6, melee: false },
+    shotgun: { w: 14, h: 6,  gripX: 0.28, gripY: 0.60, handX: 8.8, handY: 8.6, melee: false },
+    laser:   { w: 15, h: 7,  gripX: 0.26, gripY: 0.56, handX: 8.8, handY: 8.4, melee: false },
+    sword:   { w: 18, h: 8,  gripX: 0.16, gripY: 0.52, handX: 8.6, handY: 8.4, melee: true },
+    grenade: { w: 7,  h: 8,  gripX: 0.45, gripY: 0.58, handX: 9.2, handY: 8.8, melee: false },
+    seeker:  { w: 16, h: 8,  gripX: 0.30, gripY: 0.55, handX: 8.5, handY: 8.0, melee: false },
+  };
+
+  const PATHS = {
+    bg_menu:       'assets/maps/bg_menu.jpg',
+    player:        'assets/sprites/player.png',
+    boss_guardian: 'assets/sprites/boss_guardian.png',
+    boss_wraith:   'assets/sprites/boss_wraith.png',
+    key:           'assets/props/key.png',
+    heart:         'assets/props/heart.png',
+  };
+  for (const t of THEME_LIST) {
+    PATHS['bg_' + t] = 'assets/maps/bg_' + t + '.jpg';
+    PATHS['tile_' + t] = 'assets/maps/tile_' + t + '.jpg';
+  }
+  for (const [k, v] of Object.entries(ENEMY_FILES)) PATHS['enemy_' + k] = v;
+  for (const k of Object.keys(WEAPON_ANCHORS)) PATHS['weapon_' + k] = 'assets/weapons/' + k + '.png';
+
+  const cache = {};     // key -> { img, ok, failed }
+  const patterns = {};  // key -> CanvasPattern
+  const flashes = {};   // key -> offscreen white-silhouette canvas
+  let pending = 0;
+
+  const rootPrefix = () => (typeof window !== 'undefined' && window.__ASSET_ROOT) ? window.__ASSET_ROOT : '';
+  const canLoad = () => typeof Image !== 'undefined';
+
+  function pathOf(key) {
+    const rel = PATHS[key];
+    return rel ? rootPrefix() + rel : null;
+  }
+
+  function loadOne(key) {
+    if (!canLoad() || cache[key]) return;
+    const src = pathOf(key);
+    if (!src) return;
+    const img = new Image();
+    const rec = { img, ok: false, failed: false };
+    cache[key] = rec;
+    pending++;
+    img.onload = () => {
+      rec.ok = img.naturalWidth > 0 && img.naturalHeight > 0;
+      pending = Math.max(0, pending - 1);
+    };
+    img.onerror = () => {
+      rec.failed = true;
+      pending = Math.max(0, pending - 1);
+    };
+    img.src = src;
+  }
+
+  function preload(keys) {
+    if (!canLoad() || !Array.isArray(keys)) return;
+    for (const k of keys) loadOne(k);
+  }
+
+  function preloadLevel(level, isBoss) {
+    if (!level) return;
+    const keys = ['player', 'key', 'heart'];
+    if (level.theme) {
+      keys.push('bg_' + level.theme, 'tile_' + level.theme);
+    }
+    for (const k of Object.keys(WEAPON_ANCHORS)) keys.push('weapon_' + k);
+    const seen = new Set();
+    for (const e of level.enemies ?? []) {
+      if (e && e.type && !seen.has(e.type)) {
+        seen.add(e.type);
+        keys.push('enemy_' + e.type);
+      }
+    }
+    if (isBoss) {
+      keys.push('boss_guardian', 'boss_wraith');
+    }
+    preload(keys);
+  }
+
+  function get(key) {
+    if (!canLoad()) return null;
+    const rec = cache[key];
+    if (!rec) return null;
+    return rec.ok ? rec.img : null;
+  }
+
+  function has(key) {
+    return get(key) !== null;
+  }
+
+  function pattern(key, ctx) {
+    if (!ctx || typeof ctx.createPattern !== 'function') return null;
+    const img = get(key);
+    if (!img) return null;
+    if (patterns[key]) return patterns[key];
+    try {
+      const p = ctx.createPattern(img, 'repeat');
+      if (p) patterns[key] = p;
+      return p || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // White-silhouette hit flash using source-atop compositing (no getImageData,
+  // so it stays completely safe on file:// tainted canvases).
+  function flash(key) {
+    const img = get(key);
+    if (!img) return null;
+    if (flashes[key]) return flashes[key];
+    if (typeof document === 'undefined' || !document.createElement) return null;
+    try {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth || img.width;
+      c.height = img.naturalHeight || img.height;
+      if (!c.width || !c.height) return null;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.drawImage(img, 0, 0);
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.globalCompositeOperation = 'source-over';
+      flashes[key] = c;
+      return c;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  return {
+    get,
+    has,
+    pattern,
+    flash,
+    preload,
+    preloadLevel,
+    pathOf,
+    THEME_LIST,
+    ENEMY_FILES,
+    WEAPON_ANCHORS,
+    get ready() { return pending === 0; },
+  };
+})();
+window.Assets = Assets;

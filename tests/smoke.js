@@ -773,4 +773,31 @@ pump(3);
 assert.strictEqual(weaponBarState.on, true, 'game must show the DOM weapon bar');
 HUD.weaponBar(window.__game.player); // rebuild + highlight without a layout engine
 
+/* ---------- phase 1: HD core modules ---------- */
+assert.strictEqual(Render.w, 480, 'logical Render.w must stay 480');
+assert.strictEqual(Render.h, 270, 'logical Render.h must stay 270');
+assert.strictEqual(CONFIG.RENDER.width, 1280, 'CONFIG.RENDER.width must be 1280');
+assert.strictEqual(CONFIG.RENDER.height, 720, 'CONFIG.RENDER.height must be 720');
+assert.strictEqual(CONFIG.VERSION, '0.9.0', 'CONFIG.VERSION must be 0.9.0');
+assert.strictEqual(typeof Render.beginFrame, 'function', 'Render.beginFrame missing');
+assert.strictEqual(typeof Render.roundBox, 'function', 'Render.roundBox missing');
+assert.strictEqual(typeof Render.glowText, 'function', 'Render.glowText missing');
+assert.strictEqual(typeof Render.line, 'function', 'Render.line missing');
+assert.strictEqual(typeof Render.circle, 'function', 'Render.circle missing');
+assert.strictEqual(typeof Render.sprite, 'function', 'Render.sprite missing');
+assert.ok(Render.pixelScale > 0, 'Render.pixelScale must be positive');
+assert.strictEqual(LevelLoader.CATALOG.length, 10, 'LevelLoader.CATALOG must list 10 levels');
+assert.strictEqual(LevelLoader.CATALOG[0].name, 'FIRST STEPS', 'CATALOG[0] mismatch');
+assert.strictEqual(LevelLoader.CATALOG[4].boss, true, 'level 5 must be flagged boss in CATALOG');
+assert.strictEqual(LevelLoader.CATALOG[9].boss, true, 'level 10 must be flagged boss in CATALOG');
+assert.strictEqual(typeof Assets, 'object', 'Assets module missing');
+assert.strictEqual(Assets.get('player'), null, 'Assets.get must return null safely in Node');
+assert.strictEqual(typeof Assets.WEAPON_ANCHORS.pistol, 'object', 'WEAPON_ANCHORS.pistol missing');
+assert.strictEqual(typeof Assets.preloadLevel, 'function', 'Assets.preloadLevel missing');
+assert.strictEqual(Settings.data.crtOverlay, false, 'crtOverlay default must be false');
+assert.strictEqual(Settings.data.showDmgNums, true, 'showDmgNums default must be true');
+assert.strictEqual(typeof Input.consumeClick, 'function', 'Input.consumeClick missing');
+assert.strictEqual(Input.pointer.x, 0, 'Input.pointer.x default must be 0');
+assert.strictEqual(Input.wheel, 0, 'Input.wheel default must be 0');
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');
