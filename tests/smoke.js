@@ -894,4 +894,39 @@ Camera.reset(); for (let i = 0; i < 60; i++) Camera.follow(leftCam, camWorld, 1 
 const camXLeft = Camera.x;
 assert.ok(camXRight > camXLeft + 30, 'camera lookahead failed: ' + camXRight + ' vs ' + camXLeft);
 
+/* ---------- phase 3 task 3.2: player feel & HD overlay ---------- */
+// fallback PAL must define 'G' (row 5 visor mid-tone)
+const playerSrc = fs.readFileSync(`${DIR}/entities/player.js`, 'utf8');
+assert.ok(/\bG\s*:/.test(playerSrc), 'player.js PAL is missing G color');
+
+// respawn must snap prevX/prevY so interpolation never streaks
+const tp = Player.create(40, 200);
+tp.x = 500; tp.y = 100; tp.prevX = 500; tp.prevY = 100;
+tp.respawn();
+assert.strictEqual(tp.prevX, tp.x, 'respawn must snap prevX');
+assert.strictEqual(tp.prevY, tp.y, 'respawn must snap prevY');
+
+// corner correction: rising jump clipping bottom-left corner of overhead solid by 3px
+// nudges sideways and preserves upward velocity
+const ccPlayer = Player.create(100, 122);
+ccPlayer.vy = -180;
+ccPlayer.vx = 0;
+const ccWorld = {
+  w: 480, h: 270,
+  solids: [{ x: 109, y: 108, w: 60, h: 12 }], // overlaps player right edge [109..112] = 3px
+};
+press(' '); ccPlayer.update(1 / 60, ccWorld); release(' ');
+assert.ok(ccPlayer.vy < -100, 'corner correction did not preserve upward vy: ' + ccPlayer.vy);
+assert.ok(ccPlayer.x < 100, 'corner correction did not nudge player left: x=' + ccPlayer.x);
+
+// apex hang-time: holding jump near |vy| < 32 lowers effective gravity
+const apHold = Player.create(100, 100);
+apHold.vy = -10;
+const apDrop = Player.create(100, 100);
+apDrop.vy = -10;
+const emptyWorld = { w: 480, h: 270, solids: [] };
+press(' '); apHold.update(1 / 60, emptyWorld); release(' ');
+apDrop.update(1 / 60, emptyWorld);
+assert.ok(apHold.vy < apDrop.vy, 'apex hang-time did not soften gravity when holding jump');
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');
