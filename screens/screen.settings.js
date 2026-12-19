@@ -1,14 +1,18 @@
 /* =============================================================
- * screen.settings.js — SETTINGS (own file for fast editing)
- * Up/Down navigate, Left/Right change value, Enter toggle/reset,
- * Esc back to menu. Values persist via config/settings.js
+ * screens/screen.settings.js — modern frosted Settings card.
+ * Preserves exact row indices 0..5 for tests/smoke.js:
+ *   0: MUSIC VOL       4: DIFFICULTY
+ *   1: SFX VOL         5: RESET DEFAULTS
+ *   2: SCREEN SHAKE    6: CRT OVERLAY
+ *   3: SHOW FPS        7: DAMAGE NUMBERS
+ * Supports keyboard AND direct mouse clicks/slider clicks.
  * ============================================================= */
 const ScreenSettings = (() => {
   const rows = [
     { label: 'MUSIC VOL', type: 'range', min: 0, max: 10,
-      get: (d) => d.musicVol, set: (d, v) => { d.musicVol = v; } },
+      get: (d) => d.musicVol, set: (d, v) => { d.musicVol = v; if (Sound.setVolume) Sound.setVolume(); } },
     { label: 'SFX VOL', type: 'range', min: 0, max: 10,
-      get: (d) => d.sfxVol, set: (d, v) => { d.sfxVol = v; } },
+      get: (d) => d.sfxVol, set: (d, v) => { d.sfxVol = v; if (Sound.setVolume) Sound.setVolume(); } },
     { label: 'SCREEN SHAKE', type: 'toggle',
       get: (d) => d.screenShake, set: (d, v) => { d.screenShake = v; } },
     { label: 'SHOW FPS', type: 'toggle',
@@ -16,116 +20,169 @@ const ScreenSettings = (() => {
     { label: 'DIFFICULTY', type: 'choice', choices: ['easy', 'normal', 'hard'],
       get: (d) => d.difficulty, set: (d, v) => { d.difficulty = v; } },
     { label: 'RESET DEFAULTS', type: 'action',
-      run: () => { Settings.reset(); } },
+      run: () => { Settings.reset(); if (Sound.setVolume) Sound.setVolume(); } },
+    { label: 'CRT OVERLAY', type: 'toggle',
+      get: (d) => d.crtOverlay, set: (d, v) => { d.crtOverlay = v; } },
+    { label: 'DAMAGE NUMBERS', type: 'toggle',
+      get: (d) => d.showDmgNums, set: (d, v) => { d.showDmgNums = v; } },
   ];
 
   let sel = 0;
+  let t = 0;
+
+  function rowRect(i) {
+    return { x: 76, y: 54 + i * 22, w: Render.w - 152, h: 19 };
+  }
+  function sliderRect(i) {
+    return { x: 224, y: 54 + i * 22 + 5, w: 120, h: 9 };
+  }
 
   function enter() {
     sel = 0;
-    HUD.showWeaponBar(false); // no weapon strip outside gameplay
+    t = 0;
+    HUD.showWeaponBar(false);
   }
 
-  function update() {
+  function update(dt) {
+    t += dt || (1 / 60);
+    Fx.update(dt || (1 / 60));
     const d = Settings.data;
     const row = rows[sel];
     let changed = false;
 
+    const prev = sel;
     if (Input.justPressed('ArrowUp', 'w')) sel = (sel + rows.length - 1) % rows.length;
     if (Input.justPressed('ArrowDown', 's')) sel = (sel + 1) % rows.length;
+    if (sel !== prev) Sound.play('uiMove');
 
     const left = Input.justPressed('ArrowLeft', 'a');
     const right = Input.justPressed('ArrowRight', 'd');
 
     if (row.type === 'range') {
-      if (left) { row.set(d, Math.max(row.min, row.get(d) - 1)); changed = true; }
-      if (right) { row.set(d, Math.min(row.max, row.get(d) + 1)); changed = true; }
+      if (left) { row.set(d, Math.max(row.min, row.get(d) - 1)); changed = true; Sound.play('uiMove'); }
+      if (right) { row.set(d, Math.min(row.max, row.get(d) + 1)); changed = true; Sound.play('uiMove'); }
     } else if (row.type === 'toggle') {
-      if (left || right || Input.confirm()) { row.set(d, !row.get(d)); changed = true; }
+      if (left || right || Input.confirm()) { row.set(d, !row.get(d)); changed = true; Sound.play('uiSelect'); }
     } else if (row.type === 'choice') {
-      if (left || right) {
+      if (left || right || Input.confirm()) {
         const i = Math.max(0, row.choices.indexOf(row.get(d)));
-        const step = right ? 1 : row.choices.length - 1;
+        const step = left ? row.choices.length - 1 : 1;
         row.set(d, row.choices[(i + step) % row.choices.length]);
         changed = true;
+        Sound.play('uiMove');
       }
     } else if (row.type === 'action') {
-      if (Input.confirm()) row.run();
+      if (Input.confirm()) { row.run(); Sound.play('uiSelect'); }
+    }
+
+    // Pointer hover + click / slider scrubbing
+    for (let i = 0; i < rows.length; i++) {
+      const rr = rowRect(i);
+      if (!UI.hit(rr)) continue;
+      if (Input.pointer.moved) sel = i;
+      const rw = rows[i];
+      if (rw.type === 'range' && Input.pointer.down && UI.hit(sliderRect(i))) {
+        const sr = sliderRect(i);
+        const pct = Math.max(0, Math.min(1, (Input.pointer.x - sr.x) / sr.w));
+        const val = Math.round(pct * rw.max);
+        if (val !== rw.get(d)) {
+          rw.set(d, val);
+          changed = true;
+        }
+        Input.consumeClick();
+      } else if (Input.consumeClick()) {
+        if (rw.type === 'toggle') { rw.set(d, !rw.get(d)); changed = true; Sound.play('uiSelect'); }
+        else if (rw.type === 'choice') {
+          const ci = Math.max(0, rw.choices.indexOf(rw.get(d)));
+          rw.set(d, rw.choices[(ci + 1) % rw.choices.length]);
+          changed = true;
+          Sound.play('uiMove');
+        } else if (rw.type === 'action') {
+          rw.run(); Sound.play('uiSelect');
+        }
+      }
     }
 
     if (changed) Settings.save();
-    if (Input.cancel()) Game.switchTo('menu');
-  }
-
-  function valueText(d, row) {
-    if (row.type === 'range') return row.get(d) + '/' + row.max;
-    if (row.type === 'toggle') return row.get(d) ? 'ON' : 'OFF';
-    if (row.type === 'choice') return row.get(d).toUpperCase();
-    if (row.type === 'action') return 'ENTER';
-    return '';
+    if (Input.cancel()) {
+      Sound.play('uiMove');
+      Game.switchTo('menu');
+    }
   }
 
   function draw() {
-    Render.clear(CONFIG.COLORS.bg);
+    const C = CONFIG.COLORS;
+    const ctx = Render.ctx;
     const cx = Render.w / 2;
     const d = Settings.data;
 
-    Render.text('SETTINGS', cx, 28, {
-      size: CONFIG.UI.sizeTitle,
-      color: CONFIG.COLORS.primary,
-      align: 'center',
-      shadow: true,
+    if (typeof ScreenMenu !== 'undefined' && ScreenMenu.drawScene) {
+      ScreenMenu.drawScene(ctx, t);
+    } else {
+      Render.clear(C.bg);
+    }
+    Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6, 9, 20, 0.56)' });
+
+    Render.glowText('SETTINGS', cx, 24, {
+      size: 20, color: C.primary, align: 'center', baseline: 'middle', glow: C.primary, blur: 10,
     });
 
-    // panel behind the rows
-    const panelX = 72, panelY = 68;
-    const panelH = rows.length * CONFIG.UI.rowH + CONFIG.UI.rowH;
-    Render.box(panelX, panelY, Render.w - panelX * 2, panelH, {
-      fill: CONFIG.COLORS.panel,
-      border: CONFIG.COLORS.panelLine,
-    });
-
-    const startY = panelY + CONFIG.UI.rowH / 2;
-    const labelX = 96;
-    const valueX = Render.w - 96;
+    const panelH = rows.length * 22 + 22;
+    UI.panel(62, 44, Render.w - 124, panelH, { r: 10 });
 
     rows.forEach((row, i) => {
-      const y = startY + i * CONFIG.UI.rowH;
+      const r = rowRect(i);
       const isSel = i === sel;
+      const isHov = UI.hit(r);
 
-      Render.text((isSel ? '> ' : '  ') + row.label, labelX, y, {
-        size: CONFIG.UI.sizeItem,
-        color: isSel ? CONFIG.COLORS.primary : CONFIG.COLORS.text,
+      Render.roundBox(r.x, r.y, r.w, r.h, 5, {
+        fill: isSel ? 'rgba(54,44,18,0.68)' : isHov ? 'rgba(30,38,62,0.58)' : 'rgba(255,255,255,0.02)',
+        border: isSel ? C.primary : 'rgba(130,152,200,0.12)',
+        borderW: isSel ? 0.9 : 0.5,
       });
 
-      const val = valueText(d, row);
-      Render.text(val, valueX, y, {
-        size: CONFIG.UI.sizeItem,
-        color: row.type === 'action'
-          ? CONFIG.COLORS.textDim
-          : isSel ? CONFIG.COLORS.secondary : CONFIG.COLORS.textDim,
-        align: 'right',
+      Render.text(row.label, r.x + 12, r.y + r.h / 2 + 0.3, {
+        size: 7.5,
+        color: isSel ? C.primary : C.text,
+        baseline: 'middle',
+        weight: isSel ? '800' : '600',
       });
 
-      // volume bars
       if (row.type === 'range') {
+        const sr = sliderRect(i);
         const v = row.get(d);
         for (let b = 0; b < row.max; b++) {
-          Render.box(220 + b * 8, y + 2, 6, 8, {
-            fill: b < v ? CONFIG.COLORS.secondary : CONFIG.COLORS.bg,
+          const segW = (sr.w - (row.max - 1) * 2) / row.max;
+          Render.roundBox(sr.x + b * (segW + 2), sr.y, segW, sr.h, 2, {
+            fill: b < v ? (isSel ? C.primary : C.secondary) : 'rgba(255,255,255,0.08)',
           });
         }
+        Render.text(v + '/' + row.max, r.x + r.w - 12, r.y + r.h / 2 + 0.3, {
+          size: 7, mono: true, color: isSel ? C.primary : C.textDim, align: 'right', baseline: 'middle',
+        });
+      } else if (row.type === 'toggle') {
+        const on = Boolean(row.get(d));
+        UI.pill(r.x + r.w - 46, r.y + 4, 36, 11, on ? 'ON' : 'OFF', {
+          fill: on ? 'rgba(24,70,42,0.9)' : 'rgba(30,34,48,0.85)',
+          border: on ? C.success : 'rgba(130,152,200,0.28)',
+          color: on ? C.success : C.textDim,
+          size: 5.5,
+        });
+      } else if (row.type === 'choice') {
+        const val = row.get(d).toUpperCase();
+        const col = val === 'HARD' ? C.danger : val === 'EASY' ? C.success : C.secondary;
+        UI.pill(r.x + r.w - 64, r.y + 4, 54, 11, val, {
+          fill: 'rgba(18,24,42,0.9)', border: col, color: col, size: 5.5,
+        });
+      } else {
+        UI.pill(r.x + r.w - 58, r.y + 4, 48, 11, 'ENTER', {
+          fill: 'rgba(54,24,30,0.85)', border: 'rgba(255,93,108,0.45)', color: C.danger, size: 5.2,
+        });
       }
     });
 
-    Render.text('UP/DOWN SELECT   LEFT/RIGHT CHANGE   ESC BACK', cx, Render.h - 20, {
-      size: CONFIG.UI.sizeSmall,
-      color: CONFIG.COLORS.textDim,
-      align: 'center',
-      shadow: true,
-    });
-
-    Fx.draw(); // scanlines + vignette over the panel too
+    UI.hintBar('UP/DOWN SELECT   LEFT/RIGHT OR CLICK CHANGE   ESC BACK');
+    Fx.draw();
   }
 
   return { enter, update, draw };

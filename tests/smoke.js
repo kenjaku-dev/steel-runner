@@ -989,4 +989,34 @@ HUD.weaponBar(Player.create(40, 200));
 assert.strictEqual((weaponBarMock.innerHTML.match(/data-i="/g) || []).length, 6, 'weaponBar must render 6 slots');
 assert.ok(weaponBarMock.innerHTML.includes('class="wcd"'), 'weaponBar slots missing .wcd cooldown bar');
 
+/* ---------- phase 4 task 4.2: menus, level select, ?from=select ---------- */
+// settings rows 6 (CRT OVERLAY) and 7 (DAMAGE NUMBERS) toggle & persist
+Game.switchTo('settings'); pump(2);
+for (let i = 0; i < 6; i++) { key('ArrowDown'); pump(1); } // row 6: CRT OVERLAY
+key('Enter'); pump(1);
+assert.strictEqual(Settings.data.crtOverlay, true, 'row 6 CRT OVERLAY did not toggle ON');
+assert.strictEqual(JSON.parse(store['steel-runner.settings.v1']).crtOverlay, true, 'crtOverlay not persisted');
+key('ArrowDown'); pump(1); // row 7: DAMAGE NUMBERS
+key('Enter'); pump(1);
+assert.strictEqual(Settings.data.showDmgNums, false, 'row 7 DAMAGE NUMBERS did not toggle OFF');
+assert.strictEqual(JSON.parse(store['steel-runner.settings.v1']).showDmgNums, false, 'showDmgNums not persisted');
+key('Escape'); pump(2);
+
+// menu: 'L' opens Level Select modal, 'Escape' closes it
+assert.strictEqual(typeof ScreenMenu.showingLevels, 'function', 'ScreenMenu.showingLevels missing');
+assert.strictEqual(ScreenMenu.showingLevels(), false, 'level select should start closed');
+key('l'); pump(2);
+assert.strictEqual(ScreenMenu.showingLevels(), true, 'L hotkey did not open Level Select');
+key('Escape'); pump(2);
+assert.strictEqual(ScreenMenu.showingLevels(), false, 'Escape did not close Level Select');
+
+// ?from=select progress isolation: previewing L9 does NOT jump CONTINUE ahead
+store['steel-runner.progress.v1'] = '1';
+location.search = '?from=select';
+gotoPage(9);
+assert.strictEqual(LevelLoader.progress(), 1, '?from=select must not advance CONTINUE progress');
+location.search = '';
+gotoPage(2);
+assert.strictEqual(LevelLoader.progress(), 2, 'normal level entry must still advance CONTINUE progress');
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

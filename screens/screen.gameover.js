@@ -1,64 +1,100 @@
 /* =============================================================
- * screen.gameover.js — GAME OVER (own file for fast editing).
- * Shown when the player dies (no more instant respawn).
- * RETRY resumes the SAME world from the last checkpoint (the boss
- * resets itself by watching the deaths counter). ESC = menu.
+ * screens/screen.gameover.js — frosted GAME OVER overlay with
+ * run stats and full mouse + keyboard control. Exact item order:
+ *   [RETRY FROM CHECKPOINT, QUIT TO MENU]
  * ============================================================= */
 const ScreenGameOver = (() => {
   let sel = 0;
   const items = [
-    { label: 'RETRY FROM CHECKPOINT', action: () => {
+    {
+      label: 'RETRY FROM CHECKPOINT',
+      accent: CONFIG.COLORS.primary,
+      action: () => {
         const g = window.__game;
         if (g && g.player) g.player.respawn();
         Sound.startMusic(LevelLoader.get(g.levelIndex).theme);
-        Game.switchTo('game', true); // same world — no re-enter
-      } },
-    { label: 'QUIT TO MENU', action: () => { location.href = '../index.html'; } },
+        Game.switchTo('game', true);
+      },
+    },
+    {
+      label: 'QUIT TO MENU',
+      accent: CONFIG.COLORS.danger,
+      action: () => { location.href = '../index.html'; },
+    },
   ];
+
+  function itemRect(i) {
+    return { x: Render.w / 2 - 96, y: 132 + i * 28, w: 192, h: 22 };
+  }
 
   function enter() {
     sel = 0;
-    Sound.stopMusic(); // somber silence on the game-over screen
+    Sound.stopMusic();
   }
 
   function update(dt) {
-    Fx.update(dt); // death flash keeps fading behind the overlay
+    Fx.update(dt);
+    const prev = sel;
     if (Input.justPressed('ArrowUp', 'w')) sel = (sel + items.length - 1) % items.length;
     if (Input.justPressed('ArrowDown', 's')) sel = (sel + 1) % items.length;
-    if (Input.cancel()) { items[1].action(); return; } // ESC = quit to menu
-    if (Input.confirm() && items[sel]) items[sel].action();
+    if (sel !== prev) Sound.play('uiMove');
+
+    for (let i = 0; i < items.length; i++) {
+      if (UI.hit(itemRect(i))) {
+        if (Input.pointer.moved) sel = i;
+        if (Input.consumeClick()) {
+          Sound.play('uiSelect');
+          items[i].action();
+          return;
+        }
+      }
+    }
+
+    if (Input.cancel()) {
+      Sound.play('uiMove');
+      items[1].action();
+      return;
+    }
+    if (Input.confirm() && items[sel]) {
+      Sound.play('uiSelect');
+      items[sel].action();
+    }
   }
 
   function draw() {
-    ScreenGame.drawFrame(); // world frozen behind the overlay
-    Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(40,0,0,0.72)' });
+    ScreenGame.drawFrame();
+    Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(32, 6, 12, 0.72)' });
 
     const C = CONFIG.COLORS;
     const cx = Render.w / 2;
     const g = window.__game ?? {};
+    const progPct = (g.player && g.level && g.level.exit)
+      ? Math.min(100, Math.max(0, Math.round((g.player.x / Math.max(1, g.level.exit.x)) * 100)))
+      : 0;
 
-    Render.text('GAME OVER', cx, 64, {
-      size: CONFIG.UI.sizeTitle, color: C.danger, align: 'center',
+    UI.panel(cx - 116, 56, 232, 146, {
+      r: 10, fill: 'rgba(18, 10, 16, 0.92)', border: 'rgba(255,93,108,0.48)', glow: C.danger, blur: 14,
     });
+    Render.glowText('GAME OVER', cx, 78, {
+      size: 21, color: C.danger, align: 'center', baseline: 'middle', glow: C.danger, blur: 12,
+    });
+
     if (g.level && g.player) {
-      Render.text(g.level.name + '   DEATHS: ' + g.player.deaths, cx, 96, {
-        size: CONFIG.UI.sizeSmall, color: C.text, align: 'center',
-      });
+      UI.statRow(cx - 94, 100, 188, 'STAGE', 'L' + ((g.levelIndex ?? 0) + 1) + ' · ' + g.level.name, C.text);
+      UI.statRow(cx - 94, 111, 188, 'DEATHS / PROGRESS', g.player.deaths + '  ·  ' + progPct + '%', C.warning);
     }
 
     items.forEach((it, i) => {
-      const y = 130 + i * CONFIG.UI.rowH;
-      const isSel = i === sel;
-      Render.text((isSel ? '> ' : '  ') + it.label, cx, y, {
-        size: CONFIG.UI.sizeItem,
-        color: isSel ? C.primary : C.text,
-        align: 'center',
+      const r = itemRect(i);
+      UI.button(r, it.label, {
+        active: i === sel,
+        hovered: UI.hit(r),
+        accent: it.accent,
+        size: 8.0,
       });
     });
 
-    Render.text('ENTER RETRY   ESC MENU', cx, Render.h - CONFIG.UI.pad, {
-      size: CONFIG.UI.sizeSmall, color: C.textDim, align: 'center',
-    });
+    UI.hintBar('ENTER RETRY   ESC MENU   OR CLICK');
   }
 
   return { enter, update, draw };
