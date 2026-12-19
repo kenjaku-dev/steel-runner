@@ -1019,4 +1019,10 @@ location.search = '';
 gotoPage(2);
 assert.strictEqual(LevelLoader.progress(), 2, 'normal level entry must still advance CONTINUE progress');
 
+/* ---------- phase 4 task 4.3: upgraded key-free Sound ---------- */
+assert.deepStrictEqual(Sound.EXTERNAL_TRACKS, {}, 'EXTERNAL_TRACKS must ship empty (no missing-file requests)');
+assert.strictEqual(typeof Sound.setVolume, 'function', 'Sound.setVolume missing');
+Sound.play('land'); Sound.play('swap'); Sound.play('phaseShift');
+Sound.setVolume();
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');
