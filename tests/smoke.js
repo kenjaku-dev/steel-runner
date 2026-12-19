@@ -1130,4 +1130,44 @@ assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRa
   Bullets.clear();
 }
 
+/* ---------- attack upward (W / ArrowUp + X/F) ---------- */
+{
+  const up = Player.create(120, 230);
+  const uw = { w: 600, h: 270, solids: [{ x: 0, y: 246, w: 600, h: 24 }], enemies: [] };
+  Bullets.clear();
+
+  // Pistol upward shot
+  up.switchWeapon(0); up.cooldown = 0;
+  press('w'); up.fire(); release('w');
+  const ub = Bullets.first();
+  assert.ok(ub && ub.vy < -150 && Math.abs(ub.vx) < 1, 'pistol must fire straight up when holding W');
+  Bullets.clear();
+
+  // Shotgun upward fan (5 pellets)
+  up.switchWeapon(1); up.cooldown = 0;
+  press('ArrowUp'); up.fire(); release('ArrowUp');
+  assert.strictEqual(Bullets.count(), 5, 'shotgun upward fire must spawn 5 pellets');
+  assert.ok(Bullets.list().every((b) => b.vy < -150), 'all shotgun upward pellets must travel upward');
+  Bullets.clear();
+
+  // Grenade high upward lob
+  up.switchWeapon(4); up.cooldown = 0;
+  press('w'); up.fire(); release('w');
+  assert.ok(Bullets.first().vy < -220, 'grenade upward lob must arc steeply upward');
+  Bullets.clear();
+
+  // Sword upward slash hits an enemy directly overhead
+  up.switchWeapon(3); up.cooldown = 0; up.comboStep = 0; up.comboT = 0;
+  Enemies.spawnAll([{ type: 'bomber', x: 119, y: 204 }], 0);
+  uw.enemies = Enemies.list();
+  press('w'); up.fire(); release('w');
+  const sl = Bullets.first();
+  assert.ok(sl && sl.aimUp === true && sl.y < up.y, 'sword up-slash hitbox must sit above player');
+  Bullets.update(1 / 60, uw);
+  assert.strictEqual(Enemies.count(), 0, 'sword up-slash did not kill overhead bomber');
+  Enemies.clear();
+  Bullets.clear();
+  Input.endFrame();
+}
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

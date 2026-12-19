@@ -177,6 +177,8 @@ const Player = (() => {
       cooldown: 0,
       recoilT: 0,
       recoilKind: 'pistol',
+      aimUp: false,
+      lastAimUp: false,
       slashAnimT: 0,
       slashAnimDur: 0.16,
       swapPop: 0,
@@ -221,6 +223,7 @@ const Player = (() => {
         this.lungeT = Math.max(0, this.lungeT - dt);
         this.stepT = Math.max(0, this.stepT - dt);
         this.ghostT = Math.max(0, this.ghostT - dt);
+        this.aimUp = Input.up();
 
         if (this.comboT > 0) {
           this.comboT -= dt;
@@ -354,6 +357,9 @@ const Player = (() => {
       fire() {
         const wKey = Weapons.order[this.weapon];
         const def = Weapons.get(this.weapon);
+        const up = Input.up();
+        this.aimUp = up;
+        this.lastAimUp = up;
         Sound.play(wKey);
 
         if (def.melee) {
@@ -365,37 +371,41 @@ const Player = (() => {
           this.cooldown = stepDef.fireRate;
           this.slashAnimDur = stepDef.ttl;
           this.slashAnimT = stepDef.ttl;
-          this.lungeT = nextStep === combo.length ? 0.16 : 0.09;
-          this.vx = this.facing * Math.max(Math.abs(this.vx) * 0.5, stepDef.lunge);
+          if (!up) {
+            this.lungeT = nextStep === combo.length ? 0.16 : 0.09;
+            this.vx = this.facing * Math.max(Math.abs(this.vx) * 0.5, stepDef.lunge);
+          }
           if (nextStep === combo.length) {
             this.pushGhost('#ffd23f');
-            Particles.ring(this.x + this.w / 2, this.y + this.h / 2, 4, 24, 0.25, '#ffd23f', 1.8);
+            Particles.ring(this.x + this.w / 2, up ? this.y - 6 : this.y + this.h / 2, 4, 24, 0.25, '#ffd23f', 1.8);
           }
-          Bullets.slash(def, this.x + this.w / 2, this.y + this.h / 2, this.facing, nextStep, stepDef);
+          Bullets.slash(def, this.x + this.w / 2, this.y + this.h / 2, this.facing, nextStep, stepDef, up);
           return;
         }
 
         this.cooldown = def.fireRate;
         this.recoilKind = wKey;
         this.recoilT = wKey === 'shotgun' ? 0.18 : (wKey === 'grenade' ? 0.20 : (wKey === 'laser' ? 0.16 : 0.10));
-        const mx = this.facing > 0 ? this.x + this.w + 3 : this.x - 3;
-        const my = this.y + 7.5;
-        Bullets.fire(def, mx, my, this.facing);
+        const mx = up ? this.x + this.w / 2 - def.h / 2 : (this.facing > 0 ? this.x + this.w + 3 : this.x - 3);
+        const my = up ? this.y - 3 : this.y + 7.5;
+        Bullets.fire(def, mx, my, this.facing, up);
         Bullets.flash(mx, my, def.color);
-        this.vx -= this.facing * def.kick;
+        if (!up) this.vx -= this.facing * def.kick;
 
         // Per-weapon firing juice
         if (wKey === 'pistol') {
           Particles.casing(this.x + this.w / 2, this.y + 6, this.facing, '#ffd23f');
         } else if (wKey === 'shotgun') {
           Particles.casing(this.x + this.w / 2, this.y + 6, this.facing, '#ff5d6c');
-          Particles.smoke(mx, my, this.facing * 26, -12, 0.34, 'rgba(235,230,220,0.72)', 3.8, -10);
+          Particles.smoke(mx, my, up ? 0 : this.facing * 26, up ? -26 : -12, 0.34, 'rgba(235,230,220,0.72)', 3.8, -10);
           Particles.ring(mx, my, 2, 12, 0.18, '#ff9f45', 1.3);
         } else if (wKey === 'laser') {
           Particles.ring(mx, my, 2, 14, 0.20, '#4fd6e0', 1.4);
           Particles.spark(mx, my, '#8ff0f6');
         } else if (wKey === 'seeker') {
-          Particles.smoke(this.x + this.w / 2 - this.facing * 5, my, -this.facing * 35, -6, 0.35, 'rgba(200,190,230,0.68)', 3.2, -8);
+          Particles.smoke(up ? this.x + this.w / 2 : this.x + this.w / 2 - this.facing * 5,
+            up ? this.y + 10 : my, up ? 0 : -this.facing * 35, up ? 28 : -6,
+            0.35, 'rgba(200,190,230,0.68)', 3.2, -8);
         }
       },
 
@@ -509,8 +519,14 @@ const Player = (() => {
         }
 
         ctx.save();
-        ctx.translate(anc.handX + recoilX, anc.handY + recoilY);
-        ctx.rotate(rot);
+        const aimingUp = this.aimUp || ((this.recoilT > 0 || this.slashAnimT > 0) && this.lastAimUp);
+        if (aimingUp) {
+          ctx.translate(this.w / 2 + 1.5, 4.2 - recoilX * 0.65);
+          ctx.rotate(-Math.PI / 2 + rot * 0.65);
+        } else {
+          ctx.translate(anc.handX + recoilX, anc.handY + recoilY);
+          ctx.rotate(rot);
+        }
         ctx.scale(popScale, popScale);
         if (img) {
           ctx.drawImage(img, -anc.w * anc.gripX, -anc.h * anc.gripY, anc.w, anc.h);

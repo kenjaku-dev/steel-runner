@@ -137,7 +137,7 @@ const HUD = (() => {
     // ---- Bottom: Dynamic controls hint (hidden behind pause/gameover overlays) ----
     if (showHint) {
       const wCount = Weapons.count();
-      UI.hintBar('MOVE WASD/ARROWS   JUMP SPACE(×2)   FIRE X/F   SWAP 1-' + wCount + ' / Q-E / WHEEL   ESC PAUSE');
+      UI.hintBar('MOVE WASD/ARROWS   JUMP SPACE(×2)   FIRE X/F   UP+X AIM UP   SWAP 1-' + wCount + '/Q-E/WHEEL   ESC PAUSE');
     }
   }
 

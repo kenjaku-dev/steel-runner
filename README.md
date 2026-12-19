@@ -13,6 +13,7 @@ No build tools, no dependencies. Open `index.html` in a browser and play.
 | Back | Escape |
 | Jump / double jump | Space, ArrowUp or W — tap again mid-air |
 | Fire | X or F (hold = autofire) |
+| Aim / Strike Up | Hold W or ArrowUp + X / F (all weapons + 3-hit sword combo) |
 | Switch weapon | 1–6, Q / E, mouse wheel, or click `#weaponbar` |
 | Level select | L (from main menu) or click `LEVEL SELECT` |
 | Mouse UI | Hover and click buttons/cards/sliders across all menus |

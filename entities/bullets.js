@@ -44,21 +44,36 @@ const Bullets = (() => {
       facing: o.facing,
       reach: o.reach,
       comboStep: o.comboStep ?? 0,
+      aimUp: o.aimUp ?? false,
       lockTarget: null,
       trailT: 0,
     };
   }
 
-  function fire(def, x, y, facing) {
+  function fire(def, x, y, facing, aimUp = false) {
     const n = def.pellets ?? 1;
     const step = def.spread ?? 0;
     for (let i = 0; i < n; i++) {
       const a = n === 1 ? 0 : (i - (n - 1) / 2) * step;
+      let vx, vy, bw = def.w, bh = def.h;
+      if (aimUp) {
+        if (def.bomb) {
+          vx = facing * 28;
+          vy = -255;
+        } else {
+          vx = Math.sin(a) * def.speed;
+          vy = -Math.cos(a) * def.speed;
+          bw = def.h;
+          bh = def.w;
+        }
+      } else {
+        vx = Math.cos(a) * def.speed * facing;
+        vy = (def.vy0 ?? 0) + Math.sin(a) * def.speed;
+      }
       list.push(make({
         x, y,
-        vx: Math.cos(a) * def.speed * facing,
-        vy: (def.vy0 ?? 0) + Math.sin(a) * def.speed,
-        w: def.w, h: def.h,
+        vx, vy,
+        w: bw, h: bh,
         dmg: def.dmg,
         pierce: def.pierce ?? 0,
         color: def.color,
@@ -68,6 +83,7 @@ const Bullets = (() => {
         bomb: def.bomb ?? false,
         seek: def.seek ?? false,
         turn: def.turn ?? 0,
+        aimUp,
       }));
     }
   }
@@ -98,15 +114,17 @@ const Bullets = (() => {
     list.push(make(o));
   }
 
-  function slash(def, cx, cy, facing, comboStep = 1, stepDef = null) {
+  function slash(def, cx, cy, facing, comboStep = 1, stepDef = null, aimUp = false) {
     const reach = stepDef ? stepDef.reach : def.reach;
     const dmg = stepDef ? stepDef.dmg : def.dmg;
     const ttl = stepDef ? stepDef.ttl : 0.14;
     const color = stepDef ? stepDef.color : def.color;
+    const sx = aimUp ? cx - reach * (comboStep === 3 ? 0.52 : 0.42) : cx + (facing > 0 ? 4 : -4 - reach);
+    const sy = aimUp ? cy - 4 - reach : cy - reach * (comboStep === 3 ? 0.52 : 0.38);
+    const sw = aimUp ? reach * (comboStep === 3 ? 1.04 : 0.84) : reach;
+    const sh = aimUp ? reach : reach * (comboStep === 3 ? 1.04 : 0.76);
     list.push(make({
-      x: cx + (facing > 0 ? 4 : -4 - reach),
-      y: cy - reach * (comboStep === 3 ? 0.52 : 0.38),
-      w: reach, h: reach * (comboStep === 3 ? 1.04 : 0.76),
+      x: sx, y: sy, w: sw, h: sh,
       vx: 0, vy: 0,
       dmg,
       pierce: 99,
@@ -118,6 +136,7 @@ const Bullets = (() => {
       ttl, ttl0: ttl,
       cx, cy, facing, reach,
       comboStep,
+      aimUp,
     }));
   }
 
@@ -298,7 +317,8 @@ const Bullets = (() => {
 
     ctx.save();
     ctx.translate(b.cx, b.cy);
-    ctx.scale(b.facing, 1);
+    if (b.aimUp) ctx.rotate(-Math.PI / 2);
+    else ctx.scale(b.facing, 1);
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
 
