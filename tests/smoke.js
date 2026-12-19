@@ -279,7 +279,7 @@ assert.ok(Bullets.count() >= c0 + 3, 'hold-to-fire did not autofire, count=' + B
 Bullets.clear();
 
 // sword (melee): one swing kills everything in its arc, then expires
-key('4'); pump(9); // swap + residual autofire cooldown must elapse
+key('4'); pump(14); // swap + residual pistol autofire cooldown (0.22s) must elapse
 assert.strictEqual(p.weapon, 3, 'did not switch to sword');
 Enemies.spawnAll([{ type: 'walker', x: p.x + 26, y: 236 }]);
 p.facing = 1;
@@ -1024,5 +1024,18 @@ assert.deepStrictEqual(Sound.EXTERNAL_TRACKS, {}, 'EXTERNAL_TRACKS must ship emp
 assert.strictEqual(typeof Sound.setVolume, 'function', 'Sound.setVolume missing');
 Sound.play('land'); Sound.play('swap'); Sound.play('phaseShift');
 Sound.setVolume();
+
+/* ---------- v0.9.5 slice A: weapon balance & difficulty curve ---------- */
+assert.strictEqual(Weapons.defs.laser.dmg, 3, 'laser must be rebalanced to dmg 3');
+assert.strictEqual(Weapons.defs.grenade.dmg, 4, 'grenade must be buffed to dmg 4');
+assert.strictEqual(Weapons.defs.seeker.dmg, 2, 'seeker must be buffed to dmg 2');
+assert.strictEqual(CONFIG.DIFFICULTY.hard.playerHealth, 5, 'hard mode must have 5 fair HP');
+assert.strictEqual(CONFIG.DIFFICULTY.hard.damage, 1.25, 'hard mode damage mult must be 1.25');
+assert.strictEqual(typeof CONFIG.DIFFICULTY.hard.bossCooldown, 'number', 'bossCooldown missing on DIFFICULTY');
+assert.strictEqual(typeof LevelLoader.scaleFor, 'function', 'LevelLoader.scaleFor missing');
+assert.strictEqual(LevelLoader.scaleFor(0).hpScale, 1.0, 'L1 hpScale must be 1.0');
+assert.ok(LevelLoader.scaleFor(8).hpScale > LevelLoader.scaleFor(0).hpScale, 'L9 hpScale must exceed L1');
+assert.ok(LevelLoader.scaleFor(8).speedScale > LevelLoader.scaleFor(0).speedScale, 'L9 speedScale must exceed L1');
+assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRateScale, 'L9 fireRateScale must be faster than L1');
 
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

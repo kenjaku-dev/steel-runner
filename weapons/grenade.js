@@ -6,7 +6,7 @@
  * ============================================================= */
 WEAPON_DEFS.push({
   key: 'grenade',
-  name: 'GRENADE', dmg: 2, fireRate: 0.90,
+  name: 'GRENADE', dmg: 4, fireRate: 0.85,
   speed: 95, vy0: -190,       // upward lob before gravity takes over
   grav: 480, bomb: true,      // arcs down, explodes on any impact
   kick: 14, range: 400, pierce: 0,

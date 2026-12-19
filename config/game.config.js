@@ -50,11 +50,11 @@ const CONFIG = {
     maxParticles: 280,   // hard cap for smooth frame times
   },
 
-  // Difficulty presets
+  // Difficulty presets — fair damage curve + enemy/boss pacing
   DIFFICULTY: {
-    easy:   { damage: 0.5, playerHealth: 8 },
-    normal: { damage: 1.0, playerHealth: 6 },
-    hard:   { damage: 1.5, playerHealth: 4 },
+    easy:   { damage: 0.5,  playerHealth: 8, enemySpeed: 0.88, bossCooldown: 1.25 },
+    normal: { damage: 1.0,  playerHealth: 6, enemySpeed: 1.00, bossCooldown: 1.00 },
+    hard:   { damage: 1.25, playerHealth: 5, enemySpeed: 1.12, bossCooldown: 0.86 },
   },
 
   // Core palette tokens — dark steel + amber accent + crisp cyan/crimson

@@ -132,9 +132,18 @@ const LevelLoader = (() => {
     return false;
   }
 
+  // Progressive difficulty scaling curve (L1-L2 -> L9-L10)
+  function scaleFor(levelIndex) {
+    const n = (levelIndex ?? 0) + 1;
+    if (n <= 2) return { hpScale: 1.0,  speedScale: 1.00, fireRateScale: 1.10 };
+    if (n <= 5) return { hpScale: 1.0,  speedScale: 1.05, fireRateScale: 1.00 };
+    if (n <= 8) return { hpScale: 1.25, speedScale: 1.12, fireRateScale: 0.94 };
+    return { hpScale: 1.40, speedScale: 1.18, fireRateScale: 0.88 };
+  }
+
   return {
     LEVELS, THEMES, CATALOG, register, solo, get, count, isBoss, go, next,
-    progress, saveProgress,
+    progress, saveProgress, scaleFor,
     get current() { return index; },
   };
 })();
