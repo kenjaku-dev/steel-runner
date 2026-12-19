@@ -251,7 +251,7 @@ const ScreenGame = (() => {
     ctx.restore();
   }
 
-  function drawFrame(alpha = 1) {
+  function drawFrame(alpha = 1, showHint = true) {
     const T = LevelLoader.THEMES[level.theme] ?? LevelLoader.THEMES.grass;
     const C = CONFIG.COLORS;
     const tNow = performance.now() / 1000;
@@ -365,7 +365,7 @@ const ScreenGame = (() => {
     Fx.drawWorld(ctx);
     ctx.restore();
 
-    HUD.draw({ player, world, level, levelIndex, hasKey });
+    HUD.draw({ player, world, level, levelIndex, hasKey, showHint });
     HUD.weaponBar(player);
     Fx.draw();
   }

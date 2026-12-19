@@ -43,7 +43,7 @@ const HUD = (() => {
     Render.circle(rx + railW * prog, trackY + 1.1, 2.5, { fill: '#ffffff', border: C.secondary, borderW: 0.9 });
   }
 
-  function draw({ player, world, level, levelIndex, hasKey }) {
+  function draw({ player, world, level, levelIndex, hasKey, showHint = true }) {
     const C = CONFIG.COLORS;
     const isBoss = Boolean(world.boss && world.boss.hp > 0);
 
@@ -134,9 +134,11 @@ const HUD = (() => {
     // ---- Top-right: Level Progress Rail ----
     drawProgressRail(player, world, level, hasKey);
 
-    // ---- Bottom: Dynamic controls hint (always matches Weapons.count()) ----
-    const wCount = Weapons.count();
-    UI.hintBar('MOVE WASD/ARROWS   JUMP SPACE(×2)   FIRE X/F   SWAP 1-' + wCount + ' / Q-E / WHEEL   ESC PAUSE');
+    // ---- Bottom: Dynamic controls hint (hidden behind pause/gameover overlays) ----
+    if (showHint) {
+      const wCount = Weapons.count();
+      UI.hintBar('MOVE WASD/ARROWS   JUMP SPACE(×2)   FIRE X/F   SWAP 1-' + wCount + ' / Q-E / WHEEL   ESC PAUSE');
+    }
   }
 
   /* ---- DOM weapon dock (below the canvas, clickable, live cooldown) ---- */

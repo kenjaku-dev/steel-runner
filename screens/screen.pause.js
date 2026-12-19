@@ -49,7 +49,7 @@ const ScreenPause = (() => {
   }
 
   function draw() {
-    ScreenGame.drawFrame();
+    ScreenGame.drawFrame(1, false);
     Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6, 9, 20, 0.64)' });
 
     const C = CONFIG.COLORS;
