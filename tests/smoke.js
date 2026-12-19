@@ -1088,4 +1088,46 @@ assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRa
   assert.strictEqual(typeof Particles.casing, 'function', 'Particles.casing missing');
 }
 
+/* ---------- v0.9.5 slice C: enemy knockback, charger stun safety, turret LoS, scaling ---------- */
+{
+  // 1. Progressive scaling applies HP on high levels (L9 turret: 4 * 1.4 = 6 HP)
+  Enemies.spawnAll([{ type: 'turret', x: 300, y: 234 }], 8);
+  assert.ok(Enemies.list()[0].hp > 4, 'L9 turret HP must scale above base 4, got ' + Enemies.list()[0].hp);
+  Enemies.clear();
+
+  // 2. Non-fatal hit applies knockback + staggerT hitstun
+  Enemies.spawnAll([{ type: 'walker', x: 300, y: 236 }], 0);
+  const kw = Enemies.list()[0];
+  Enemies.hurt(kw, 1, 1, 90);
+  assert.ok(kw.staggerT > 0, 'non-fatal hit must apply staggerT hitstun');
+  assert.ok(kw.kbVx > 0, 'non-fatal hit must apply directional knockback kbVx');
+  Enemies.clear();
+
+  // 3. Charger deals NO contact damage while stunned (bait & punish!)
+  Enemies.spawnAll([{ type: 'charger', x: 300, y: 234 }], 0);
+  const ch2 = Enemies.list()[0];
+  ch2.state = 'stun'; ch2.stateT = 0.8;
+  const tp = Player.create(302, 230);
+  tp.invincibleT = 0;
+  const hp0 = tp.hp;
+  Enemies.update(1 / 60, { w: 600, h: 270, solids: [{ x: 0, y: 246, w: 600, h: 24 }], player: tp });
+  assert.strictEqual(tp.hp, hp0, 'stunned charger must NOT deal contact damage');
+  Enemies.clear();
+
+  // 4. Turret must NOT fire through a solid wall blocking line of sight
+  Enemies.spawnAll([{ type: 'turret', x: 200, y: 234 }], 0);
+  const tr = Enemies.list()[0];
+  tr.cooldown = 0;
+  const wp = Player.create(280, 230);
+  Bullets.clear();
+  Enemies.update(1 / 60, {
+    w: 600, h: 270,
+    solids: [{ x: 0, y: 246, w: 600, h: 24 }, { x: 240, y: 180, w: 16, h: 66 }],
+    player: wp,
+  });
+  assert.strictEqual(Bullets.countHostile(), 0, 'turret fired straight through a solid wall');
+  Enemies.clear();
+  Bullets.clear();
+}
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

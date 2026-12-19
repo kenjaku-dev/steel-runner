@@ -57,7 +57,7 @@ const ScreenGame = (() => {
         { x: level.w, y: 0, w: 8, h: level.h, wall: true },
         ...level.platforms,
       ],
-      enemies: Enemies.spawnAll(level.enemies),
+      enemies: Enemies.spawnAll(level.enemies, levelIndex),
       player,
     };
     world.boss = isBoss

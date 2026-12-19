@@ -160,6 +160,7 @@ const Boss = (() => {
 
   function updateGuardian(dt, world, b) {
     const p = world.player;
+    const cdMult = CONFIG.DIFFICULTY[Settings.data.difficulty]?.bossCooldown ?? 1.0;
     b.phase = phaseFor(b);
     b.dir = (p.x + p.w / 2) < (b.x + b.w / 2) ? -1 : 1;
 
@@ -170,6 +171,9 @@ const Boss = (() => {
         b.x += b.dir * 26 * dt;
         b.slamTimer -= dt;
         if (b.slamTimer <= 0) { b.state = 'windup'; b.stateT = 0.55; }
+      } else if (b.state === 'recover') {
+        b.stateT -= dt;
+        if (b.stateT <= 0) b.state = 'walk';
       } else {
         b.stateT -= dt;
         if (b.stateT <= 0) {
@@ -178,8 +182,9 @@ const Boss = (() => {
           Sound.play('slam');
           Camera.shake(3.4, 0.28);
           Particles.ring(b.x + b.w / 2, 245, 6, 48, 0.35, CONFIG.COLORS.danger, 2.2);
-          b.state = 'walk';
-          b.slamTimer = 2.8;
+          b.state = 'recover';
+          b.stateT = 0.36; // brief readable punish window
+          b.slamTimer = 2.8 * cdMult;
         }
       }
     } else {
@@ -189,13 +194,13 @@ const Boss = (() => {
 
       b.shootTimer -= dt;
       if (b.shootTimer <= 0) {
-        b.shootTimer = rage ? 1.5 : 2.2;
+        b.shootTimer = (rage ? 1.5 : 2.2) * cdMult;
         spread(b, p);
       }
       if (rage) {
         b.slamTimer -= dt;
         if (b.slamTimer <= 0) {
-          b.slamTimer = 3.0;
+          b.slamTimer = 3.0 * cdMult;
           wave(b, -1);
           wave(b, 1);
           Sound.play('slam');
@@ -216,19 +221,23 @@ const Boss = (() => {
 
   function updateWraith(dt, world, b) {
     const p = world.player;
+    const cdMult = CONFIG.DIFFICULTY[Settings.data.difficulty]?.bossCooldown ?? 1.0;
     const rage = b.hp <= 26, charged = b.hp <= 52;
     b.phase = phaseFor(b);
     b.dir = (p.x + p.w / 2) < (b.x + b.w / 2) ? -1 : 1;
 
-    if (b.state !== 'dive') {
+    if (b.state === 'recover') {
+      b.stateT -= dt;
+      if (b.stateT <= 0) b.state = 'hover';
+    } else if (b.state !== 'dive') {
       const speed = rage ? 85 : charged ? 60 : 42;
       b.y += (b.hoverBase + Math.sin(b.t * 2.2) * 12 - b.y) * (1 - Math.exp(-3 * dt));
       b.x = Math.max(10, Math.min(b.x + b.dir * speed * dt, world.w - b.w - 10));
     }
 
     b.shootTimer -= dt;
-    if (b.shootTimer <= 0) {
-      b.shootTimer = rage ? 1.5 : charged ? 2.0 : 2.6;
+    if (b.shootTimer <= 0 && b.state !== 'recover') {
+      b.shootTimer = (rage ? 1.5 : charged ? 2.0 : 2.6) * cdMult;
       radial(b, rage ? 12 : charged ? 10 : 8);
     }
 
@@ -257,8 +266,9 @@ const Boss = (() => {
           Sound.play('slam');
           Camera.shake(4.2, 0.34);
           Particles.ring(b.x + b.w / 2, 245, 6, 56, 0.36, '#8ff0f6', 2.4);
-          b.state = 'hover';
-          b.diveTimer = rage ? 1.6 : 2.4;
+          b.state = 'recover';
+          b.stateT = 0.45; // clear punish pause after dive crash
+          b.diveTimer = (rage ? 1.6 : 2.4) * cdMult;
         }
       }
     }

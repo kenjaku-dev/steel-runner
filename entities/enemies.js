@@ -1,8 +1,8 @@
 /* =============================================================
  * entities/enemies.js — walker / flyer / turret / hopper /
- * bomber / charger with HD Nano Banana sprites, procedural life,
- * readable telegraphs, micro HP bars, white-silhouette hit flash,
- * prevX/prevY interpolation, and immediate defeat removal.
+ * bomber / charger with progressive level scaling, knockback +
+ * hitstun, turret line-of-sight, safe punished charger stun,
+ * HD Nano Banana sprites, and expressive procedural animation.
  * ============================================================= */
 const Enemies = (() => {
   const list = [];
@@ -44,14 +44,24 @@ const Enemies = (() => {
     },
     charger: {
       w: 16, h: 12, hp: 3, dmg: 1, speed: 16, patrol: 60,
-      sight: 130, tell: 0.45, dash: 175, stun: 0.8,
+      sight: 130, tell: 0.45, dash: 175, stun: 0.9,
       color: '#e05a5a', dark: '#6b1f28',
       drawW: 25.0, drawH: 14.8, footAnchored: true,
     },
   };
 
-  function make(typeName, x, y) {
+  function getScale(levelIndex) {
+    if (typeof LevelLoader !== 'undefined' && typeof LevelLoader.scaleFor === 'function') {
+      return LevelLoader.scaleFor(levelIndex);
+    }
+    return { hpScale: 1, speedScale: 1, fireRateScale: 1 };
+  }
+
+  function make(typeName, x, y, levelIndex = 0) {
     const T = TYPES[typeName];
+    const sc = getScale(levelIndex);
+    const diff = CONFIG.DIFFICULTY[Settings.data.difficulty] ?? CONFIG.DIFFICULTY.normal;
+    const maxHp = Math.max(T.hp, Math.round(T.hp * sc.hpScale));
     return {
       id: nextId++,
       type: typeName,
@@ -59,21 +69,32 @@ const Enemies = (() => {
       prevX: x, prevY: y,
       w: T.w, h: T.h,
       vx: 0, vy: 0,
-      hp: T.hp, maxHp: T.hp, dmg: T.dmg,
+      kbVx: 0,
+      staggerT: 0,
+      recoilT: 0,
+      turnT: 0,
+      landT: 0,
+      alerted: false,
+      hasLos: false,
+      hp: maxHp, maxHp, dmg: T.dmg,
+      speedScale: sc.speedScale * (diff.enemySpeed ?? 1),
+      fireRateScale: sc.fireRateScale,
       dir: -1, t: 0,
       hitFlash: 0, grounded: false,
       x0: x, baseY: y,
       amp: T.amp ?? 0, freq: T.freq ?? 0,
-      cooldown: T.initialCooldown ?? 0,
+      cooldown: (T.initialCooldown ?? 0) * sc.fireRateScale,
       state: 'idle', stateT: 0,
       bombs: 0,
       targetX: x, targetY: y,
+      dashTrail: [],
+      snortT: 0,
     };
   }
 
-  function spawnAll(defs) {
+  function spawnAll(defs, levelIndex = 0) {
     list.length = 0;
-    for (const d of defs) list.push(make(d.type, d.x, d.y));
+    for (const d of defs) list.push(make(d.type, d.x, d.y, levelIndex));
     return list;
   }
 
@@ -84,7 +105,22 @@ const Enemies = (() => {
     return false;
   }
 
-  function hurt(e, dmg) {
+  function hasLineOfSight(x1, y1, x2, y2, solids) {
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    const steps = Math.max(2, Math.ceil(dist / 6));
+    for (let i = 1; i < steps; i++) {
+      const f = i / steps;
+      const px = x1 + (x2 - x1) * f;
+      const py = y1 + (y2 - y1) * f;
+      for (const s of solids) {
+        if (s.wall) continue;
+        if (px >= s.x && px <= s.x + s.w && py >= s.y && py <= s.y + s.h) return false;
+      }
+    }
+    return true;
+  }
+
+  function hurt(e, dmg, kbDir = 0, kbForce = 48) {
     if (!e || e.hp <= 0) return;
     e.hp -= dmg;
     e.hitFlash = 0.12;
@@ -98,6 +134,12 @@ const Enemies = (() => {
       Sound.play('enemyDie');
       const idx = list.indexOf(e);
       if (idx >= 0) list.splice(idx, 1);
+      return;
+    }
+    // Non-fatal hit: apply micro-hitstun and directional knockback
+    e.staggerT = 0.11;
+    if (e.type !== 'turret' && !(e.type === 'charger' && e.state === 'dash')) {
+      e.kbVx = (kbDir || -e.dir) * kbForce;
     }
   }
 
@@ -110,9 +152,38 @@ const Enemies = (() => {
       const T = TYPES[e.type];
       e.t += dt;
       e.hitFlash = Math.max(0, e.hitFlash - dt);
+      e.staggerT = Math.max(0, e.staggerT - dt);
+      e.recoilT = Math.max(0, e.recoilT - dt);
+      e.turnT = Math.max(0, e.turnT - dt);
+      e.landT = Math.max(0, e.landT - dt);
+      e.snortT = Math.max(0, e.snortT - dt);
+
+      // Decay dash ghost trail
+      for (let i = e.dashTrail.length - 1; i >= 0; i--) {
+        e.dashTrail[i].life -= dt;
+        if (e.dashTrail[i].life <= 0) e.dashTrail.splice(i, 1);
+      }
+
+      // Apply knockback decay during micro-hitstun
+      if (Math.abs(e.kbVx) > 2) {
+        if (e.type === 'flyer' || e.type === 'bomber') {
+          e.x += e.kbVx * dt * 0.45;
+        } else {
+          e.vx = e.kbVx;
+          e.vy = Math.min(e.vy + GRAVITY * dt, CONFIG.PLAYER.maxFall);
+          Physics.moveAndCollide(e, world.solids, dt);
+        }
+        e.kbVx *= Math.pow(0.015, dt);
+        if (Math.abs(e.kbVx) <= 2) e.kbVx = 0;
+        if (e.staggerT > 0) continue;
+      }
+
+      const spMult = e.speedScale ?? 1;
+      const frMult = e.fireRateScale ?? 1;
 
       if (e.type === 'walker') {
-        e.vx = e.dir * T.speed;
+        const oldDir = e.dir;
+        e.vx = e.dir * T.speed * spMult;
         e.vy = Math.min(e.vy + GRAVITY * dt, CONFIG.PLAYER.maxFall);
         Physics.moveAndCollide(e, world.solids, dt);
         if (e.vx === 0) e.dir *= -1;
@@ -122,21 +193,38 @@ const Enemies = (() => {
         }
         if (e.x < e.x0 - T.patrol) e.dir = 1;
         if (e.x > e.x0 + T.patrol) e.dir = -1;
+        if (e.dir !== oldDir) e.turnT = 0.09;
+
+        // Alert micro-hop when player enters close range
+        const dPlayer = p ? Math.hypot((p.x + p.w / 2) - (e.x + e.w / 2), (p.y + p.h / 2) - (e.y + e.h / 2)) : 999;
+        if (dPlayer < 92 && !e.alerted && e.grounded) {
+          e.alerted = true;
+          e.vy = -85;
+        } else if (dPlayer > 130) {
+          e.alerted = false;
+        }
       } else if (e.type === 'flyer') {
-        e.x += e.dir * T.speed * dt;
-        e.y = e.baseY + Math.sin(e.t * e.freq) * e.amp;
+        e.x += e.dir * T.speed * spMult * dt;
+        // Lively figure-8 hover weave
+        e.y = e.baseY + Math.sin(e.t * e.freq) * e.amp + Math.cos(e.t * e.freq * 2) * 2.2;
         if (e.x < e.x0 - T.patrol) e.dir = 1;
         if (e.x > e.x0 + T.patrol) e.dir = -1;
       } else if (e.type === 'turret') {
         e.cooldown -= dt;
-        const dx = (p.x + p.w / 2) - (e.x + e.w / 2);
-        const dy = (p.y + p.h / 2) - (e.y + e.h / 2);
+        const ox = e.x + e.w / 2, oy = e.y + 3;
+        const tx = p ? p.x + p.w / 2 : ox;
+        const ty = p ? p.y + p.h / 2 : oy;
+        const dx = tx - ox, dy = ty - oy;
         e.dir = dx < 0 ? -1 : 1;
-        e.targetX = p.x + p.w / 2;
-        e.targetY = p.y + p.h / 2;
-        if (Math.hypot(dx, dy) < T.range && e.cooldown <= 0) {
-          e.cooldown = T.fireRate;
-          Bullets.fireAimed(T.bullet, e.x + e.w / 2, e.y + 3, e.targetX, e.targetY);
+        e.targetX = tx;
+        e.targetY = ty;
+        const dist = Math.hypot(dx, dy);
+        e.hasLos = dist < T.range && hasLineOfSight(ox, oy, tx, ty, world.solids);
+        if (e.hasLos && e.cooldown <= 0) {
+          e.cooldown = T.fireRate * frMult;
+          e.recoilT = 0.14;
+          Bullets.fireAimed(T.bullet, ox, oy, tx, ty);
+          Particles.smoke(ox + e.dir * 6, oy, e.dir * 16, -8, 0.22, 'rgba(220,225,240,0.65)', 2.4, -6);
         }
       } else if (e.type === 'hopper') {
         e.vy = Math.min(e.vy + GRAVITY * dt, CONFIG.PLAYER.maxFall);
@@ -144,8 +232,8 @@ const Enemies = (() => {
         if (e.state === 'leap') {
           Physics.moveAndCollide(e, world.solids, dt);
           if (e.grounded && e.vy >= 0) {
-            e.state = 'idle'; e.cooldown = T.recover; e.vx = 0;
-            if (!wasG) Particles.puff(e.x + e.w / 2, e.y + e.h);
+            e.state = 'idle'; e.cooldown = T.recover * frMult; e.vx = 0;
+            if (!wasG) { e.landT = 0.14; Particles.puff(e.x + e.w / 2, e.y + e.h); }
           }
         } else if (e.state === 'crouch') {
           e.stateT -= dt;
@@ -154,7 +242,7 @@ const Enemies = (() => {
           if (e.stateT <= 0) {
             const dx = (p.x + p.w / 2) - (e.x + e.w / 2);
             e.dir = dx < 0 ? -1 : 1;
-            e.vx = e.dir * T.leapVx * (0.8 + Math.min(0.5, Math.abs(dx) / 240));
+            e.vx = e.dir * T.leapVx * Math.min(1.18, spMult) * (0.8 + Math.min(0.5, Math.abs(dx) / 240));
             e.vy = -T.leapVy;
             e.state = 'leap';
             Particles.puff(e.x + e.w / 2, e.y + e.h);
@@ -170,7 +258,7 @@ const Enemies = (() => {
           }
         }
       } else if (e.type === 'bomber') {
-        e.x += e.dir * T.speed * dt;
+        e.x += e.dir * T.speed * spMult * dt;
         e.y = e.baseY + Math.sin(e.t * e.freq) * e.amp;
         if (e.x < e.x0 - T.patrol) e.dir = 1;
         if (e.x > e.x0 + T.patrol) e.dir = -1;
@@ -178,8 +266,9 @@ const Enemies = (() => {
         const dx = Math.abs((p.x + p.w / 2) - (e.x + e.w / 2));
         const below = (p.y + p.h) > (e.y + e.h);
         if (dx < T.dropRange && below && e.cooldown <= 0) {
-          e.cooldown = T.dropRate;
+          e.cooldown = T.dropRate * frMult;
           e.bombs++;
+          e.recoilT = 0.12;
           Sound.play('tell');
           Bullets.spawnRaw({
             x: e.x + e.w / 2 - 2, y: e.y + e.h,
@@ -193,15 +282,23 @@ const Enemies = (() => {
         e.vy = Math.min(e.vy + GRAVITY * dt, CONFIG.PLAYER.maxFall);
         if (e.state === 'tell') {
           e.stateT -= dt;
-          e.vx = 0;
+          // Pawing recoil step back + steam snorts
+          e.vx = -e.dir * 12;
           Physics.moveAndCollide(e, world.solids, dt);
+          if (e.snortT <= 0) {
+            e.snortT = 0.11;
+            Particles.smoke(e.x + (e.dir > 0 ? e.w : 0), e.y + 4, e.dir * 22, -16, 0.25, 'rgba(255,210,160,0.75)', 2.4, -10);
+          }
           if (e.stateT <= 0) {
             e.state = 'dash';
             Sound.play('dive');
             Particles.puff(e.x + e.w / 2, e.y + e.h);
           }
         } else if (e.state === 'dash') {
-          e.vx = e.dir * T.dash;
+          e.vx = e.dir * T.dash * Math.min(1.15, spMult);
+          if (Math.floor(e.t * 30) % 2 === 0 && e.dashTrail.length < 4) {
+            e.dashTrail.push({ x: e.x, y: e.y, dir: e.dir, life: 0.14, life0: 0.14 });
+          }
           Physics.moveAndCollide(e, world.solids, dt);
           if (e.vx === 0) {
             e.state = 'stun'; e.stateT = T.stun;
@@ -215,7 +312,8 @@ const Enemies = (() => {
           Physics.moveAndCollide(e, world.solids, dt);
           if (e.stateT <= 0) e.state = 'idle';
         } else {
-          e.vx = e.dir * T.speed;
+          const oldDir = e.dir;
+          e.vx = e.dir * T.speed * spMult;
           Physics.moveAndCollide(e, world.solids, dt);
           if (e.vx === 0) e.dir *= -1;
           else if (e.grounded) {
@@ -224,6 +322,8 @@ const Enemies = (() => {
           }
           if (e.x < e.x0 - T.patrol) e.dir = 1;
           if (e.x > e.x0 + T.patrol) e.dir = -1;
+          if (e.dir !== oldDir) e.turnT = 0.1;
+
           const dx = (p.x + p.w / 2) - (e.x + e.w / 2);
           const dy = Math.abs((p.y + p.h / 2) - (e.y + e.h / 2));
           if (Math.abs(dx) < T.sight && dy < 40) {
@@ -235,7 +335,9 @@ const Enemies = (() => {
         }
       }
 
-      if (p && Physics.overlap(e, p)) {
+      // Fairness rule: a STUNNED charger is safe to punish (no contact damage)
+      const isPunishableStun = e.type === 'charger' && e.state === 'stun';
+      if (p && !isPunishableStun && Physics.overlap(e, p)) {
         p.hurt(e.dmg, e.x + e.w / 2 < p.x + p.w / 2 ? 1 : -1);
       }
     }
@@ -246,66 +348,40 @@ const Enemies = (() => {
   }
 
   function drawTelegraphs(ctx, e, T, x, y) {
-    if (e.type === 'turret' && e.cooldown < 0.65 && Math.hypot(e.targetX - (x + e.w / 2), e.targetY - (y + 3)) < T.range) {
-      const a = 0.25 + 0.35 * (1 - e.cooldown / 0.65);
+    if (e.type === 'turret' && e.hasLos && e.cooldown < 0.7) {
+      const a = 0.25 + 0.42 * (1 - e.cooldown / 0.7);
       Render.line(x + e.w / 2, y + 3, e.targetX, e.targetY, {
         color: 'rgba(255,93,108,' + a.toFixed(3) + ')',
-        w: 0.7,
+        w: 0.75,
         dash: [3, 3],
+      });
+      // Charge ring around turret core
+      Render.circle(x + e.w / 2, y + 5, 2 + (e.cooldown / 0.7) * 5, {
+        border: 'rgba(255,93,108,' + a.toFixed(3) + ')', borderW: 0.8,
       });
     } else if (e.type === 'charger' && e.state === 'tell') {
       const flash = Math.floor(e.t * 18) % 2 === 0;
-      Render.line(x + e.w / 2, y + e.h / 2, x + e.w / 2 + e.dir * 52, y + e.h / 2, {
-        color: flash ? 'rgba(255,255,255,0.65)' : 'rgba(255,93,108,0.55)',
-        w: 1.3,
+      Render.line(x + e.w / 2, y + e.h / 2, x + e.w / 2 + e.dir * 58, y + e.h / 2, {
+        color: flash ? 'rgba(255,255,255,0.7)' : 'rgba(255,93,108,0.58)',
+        w: 1.4,
         dash: [4, 3],
       });
     } else if (e.type === 'charger' && e.state === 'stun') {
       for (let i = 0; i < 3; i++) {
         const a = e.t * 7 + (i / 3) * Math.PI * 2;
-        Render.circle(x + e.w / 2 + Math.cos(a) * 6, y - 3 + Math.sin(a) * 2, 1.1, { fill: '#ffd23f' });
+        Render.circle(x + e.w / 2 + Math.cos(a) * 6.5, y - 3.5 + Math.sin(a) * 2.2, 1.3, { fill: '#ffd23f' });
       }
     } else if (e.type === 'bomber' && e.cooldown < 0.55) {
-      Render.circle(x + e.w / 2, y + e.h + 1, 2.2, { fill: 'rgba(255,93,108,0.75)' });
+      Render.circle(x + e.w / 2, y + e.h + 1, 2.4, { fill: 'rgba(255,93,108,0.8)' });
     }
   }
 
   function drawFallback(ctx, e, T, x, y) {
     const body = e.hitFlash > 0 ? '#ffffff' : T.color;
     const dark = e.hitFlash > 0 ? '#ffffff' : T.dark;
-    if (e.type === 'walker') {
-      const step = Math.floor(e.t * 8) % 2 === 0 ? 0 : -1;
-      ctx.fillStyle = dark; ctx.fillRect(x, y + 2, e.w, e.h - 2);
-      ctx.fillStyle = body; ctx.fillRect(x + 1, y + 2, e.w - 2, e.h - 5);
-      ctx.fillStyle = dark; ctx.fillRect(x + 2, y + e.h - 3, 2, 3); ctx.fillRect(x + e.w - 4, y + e.h - 3 + step, 2, 3);
-      ctx.fillStyle = '#ffd23f'; ctx.fillRect(e.dir > 0 ? x + e.w - 3 : x + 1, y + 4, 2, 2);
-    } else if (e.type === 'flyer') {
-      const flap = Math.floor(e.t * 10) % 2 === 0 ? 0 : -2;
-      ctx.fillStyle = dark; ctx.fillRect(x - 3, y + 2 + flap, 4, 2); ctx.fillRect(x + e.w - 1, y + 2 - flap, 4, 2);
-      ctx.fillRect(x, y + 1, e.w, e.h - 1);
-      ctx.fillStyle = body; ctx.fillRect(x + 1, y + 2, e.w - 2, e.h - 4);
-      ctx.fillStyle = '#8ff0f6'; ctx.fillRect(e.dir > 0 ? x + e.w - 4 : x + 2, y + 3, 2, 2);
-    } else if (e.type === 'hopper') {
-      const yy = y + (e.state === 'crouch' ? 2 : 0);
-      ctx.fillStyle = dark; ctx.fillRect(x - 1, yy + e.h - 5, 4, 5); ctx.fillRect(x + e.w - 3, yy + e.h - 5, 4, 5);
-      ctx.fillStyle = body; ctx.fillRect(x + 1, yy + 1, e.w - 2, e.h - 4);
-      ctx.fillStyle = e.state === 'crouch' ? '#ffffff' : CONFIG.COLORS.danger;
-      ctx.fillRect(e.dir > 0 ? x + e.w - 4 : x + 2, yy + 3, 2, 2);
-    } else if (e.type === 'bomber') {
-      ctx.fillStyle = dark; ctx.fillRect(x, y + 1, e.w, e.h - 1);
-      ctx.fillStyle = body; ctx.fillRect(x + 1, y + 2, e.w - 2, e.h - 4);
-      ctx.fillStyle = '#5a5a72'; ctx.fillRect(x + e.w / 2 - 6, y, 12, 1);
-      ctx.fillStyle = '#ffd23f'; ctx.fillRect(e.dir > 0 ? x + e.w - 4 : x + 2, y + 3, 2, 2);
-    } else if (e.type === 'charger') {
-      ctx.fillStyle = dark; ctx.fillRect(x + 1, y + 2, e.w - 2, e.h - 2);
-      ctx.fillStyle = body; ctx.fillRect(x + 2, y + 3, e.w - 4, e.h - 5);
-      ctx.fillStyle = e.state === 'tell' ? '#ffffff' : CONFIG.COLORS.primary;
-      ctx.fillRect(e.dir > 0 ? x + e.w - 5 : x + 3, y + 5, 2, 2);
-    } else {
-      ctx.fillStyle = dark; ctx.fillRect(x - 1, y + e.h - 2, e.w + 2, 2); ctx.fillRect(x + 3, y + 6, e.w - 6, e.h - 8);
-      ctx.fillStyle = body; ctx.fillRect(x + 1, y + 4, e.w - 2, 3);
-      ctx.fillStyle = T.core; ctx.fillRect(x + e.w / 2 - 2, y + e.h - 5, 4, 3);
-    }
+    ctx.fillStyle = dark; ctx.fillRect(x, y + 1, e.w, e.h - 1);
+    ctx.fillStyle = body; ctx.fillRect(x + 1, y + 2, e.w - 2, e.h - 4);
+    ctx.fillStyle = '#ffd23f'; ctx.fillRect(e.dir > 0 ? x + e.w - 3 : x + 1, y + 4, 2, 2);
   }
 
   function draw(ctx, alpha = 1) {
@@ -321,12 +397,11 @@ const Enemies = (() => {
       const T = TYPES[e.type];
       drawTelegraphs(ctx, e, T, x, y);
 
-      // Soft contact shadow for grounded enemies
       if (T.footAnchored) {
         ctx.save();
         ctx.fillStyle = 'rgba(0,0,0,0.32)';
         ctx.beginPath();
-        ctx.ellipse(x + e.w / 2, y + e.h + 0.5, e.w * 0.6, 1.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(x + e.w / 2, y + e.h + 0.5, e.w * 0.62, 1.8, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
@@ -335,26 +410,67 @@ const Enemies = (() => {
       const img = typeof Assets !== 'undefined' ? Assets.get(key) : null;
       const imgFlash = (e.hitFlash > 0 && typeof Assets !== 'undefined') ? Assets.flash(key) : null;
 
+      // Charger dash afterimages
+      if (img && e.dashTrail.length > 0) {
+        for (const dtRec of e.dashTrail) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, dtRec.life / dtRec.life0) * 0.28;
+          ctx.globalCompositeOperation = 'lighter';
+          Render.sprite(img, dtRec.x + e.w / 2, dtRec.y + e.h, T.drawW, T.drawH, {
+            flipX: dtRec.dir < 0, anchorX: 0.5, anchorY: 1,
+          });
+          ctx.restore();
+        }
+      }
+
       if (img) {
-        let sx = 1, sy = 1, rot = 0, bob = 0;
+        let sx = 1, sy = 1, rot = 0, bob = 0, ox = 0;
         if (e.type === 'walker') {
-          bob = Math.abs(Math.sin(e.t * 10)) * -0.9;
-          rot = Math.sin(e.t * 10) * 0.05;
+          const step = Math.sin(e.t * 11);
+          bob = Math.abs(step) * -1.4;
+          rot = step * 0.08;
+          sx = 1 + Math.abs(step) * 0.05;
+          sy = 1 - Math.abs(step) * 0.05;
         } else if (e.type === 'flyer') {
-          bob = Math.sin(e.t * 12) * 1.1;
-          rot = Math.sin(e.t * 12) * 0.06;
-        } else if (e.type === 'hopper' && e.state === 'crouch') {
-          sx = 1.16; sy = 0.78;
-        } else if (e.type === 'hopper' && e.state === 'leap') {
-          sx = 0.90; sy = 1.12;
-        } else if (e.type === 'charger' && e.state === 'dash') {
-          sx = 1.10; sy = 0.93;
+          bob = Math.sin(e.t * 14) * 1.2;
+          rot = e.dir * 0.14 + Math.sin(e.t * 8) * 0.06;
+          // Translucent wing flutter shimmer behind body
+          ctx.save();
+          ctx.globalAlpha = 0.25 + 0.15 * Math.sin(e.t * 36);
+          ctx.fillStyle = '#8ff0f6';
+          const wy = Math.sin(e.t * 36) * 2.5;
+          ctx.beginPath();
+          ctx.ellipse(x + e.w / 2 - e.dir * 3, y + 2 + wy, 6, 2.2, -e.dir * 0.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (e.type === 'turret') {
+          ox = e.recoilT > 0 ? -e.dir * (e.recoilT / 0.14) * 2.4 : 0;
+          rot = e.hasLos ? Math.max(-0.22, Math.min(0.22, (e.targetY - y) * 0.004)) * e.dir : 0;
+        } else if (e.type === 'hopper') {
+          if (e.state === 'crouch') {
+            sx = 1.20; sy = 0.74;
+            ox = Math.sin(e.t * 48) * 0.9; // coiled anticipation tremor
+          } else if (e.state === 'leap') {
+            sx = 0.88; sy = 1.14;
+            rot = Math.max(-0.32, Math.min(0.32, e.vy * 0.0014)) * e.dir;
+          } else if (e.landT > 0) {
+            const lp = e.landT / 0.14;
+            sx = 1 + lp * 0.24; sy = 1 - lp * 0.22;
+          }
+        } else if (e.type === 'charger') {
+          if (e.state === 'dash') { sx = 1.14; sy = 0.89; rot = 0.06; }
+          else if (e.state === 'stun') { rot = Math.sin(e.t * 14) * 0.12; bob = 0.6; }
+          else if (e.state === 'tell') { ox = Math.sin(e.t * 42) * 0.8; sx = 0.94; sy = 1.05; }
         } else if (e.type === 'bomber') {
-          rot = Math.sin(e.t * 4) * 0.04;
+          rot = e.dir * 0.08 + Math.sin(e.t * 4.5) * 0.04;
+          bob = e.recoilT > 0 ? -(e.recoilT / 0.12) * 2.0 : 0;
         }
 
+        if (e.turnT > 0) sx *= 0.65 + (1 - e.turnT / 0.09) * 0.35;
+        if (e.staggerT > 0) rot -= e.dir * 0.18;
+
         const anchorY = T.footAnchored ? y + e.h + bob : y + e.h / 2 + bob;
-        Render.sprite(imgFlash || img, x + e.w / 2, anchorY, T.drawW, T.drawH, {
+        Render.sprite(imgFlash || img, x + e.w / 2 + ox, anchorY, T.drawW, T.drawH, {
           flipX: e.dir < 0,
           anchorX: 0.5,
           anchorY: T.footAnchored ? 1 : 0.5,
@@ -363,24 +479,16 @@ const Enemies = (() => {
           rotate: rot * (e.dir < 0 ? -1 : 1),
         });
 
-        // Subtle animated rotor shimmer for bomber
         if (e.type === 'bomber') {
-          const rw = Math.floor(e.t * 22) % 2 === 0 ? 11 : 6;
-          ctx.fillStyle = 'rgba(220,235,255,0.45)';
+          const rw = Math.floor(e.t * 26) % 2 === 0 ? 12 : 6;
+          ctx.fillStyle = 'rgba(220,235,255,0.48)';
           ctx.fillRect(x + e.w / 2 - 5 - rw / 2, y - 0.5, rw, 1);
           ctx.fillRect(x + e.w / 2 + 5 - rw / 2, y - 0.5, rw, 1);
-        }
-        // Subtle charger tell flash rim
-        if ((e.type === 'charger' && e.state === 'tell') || (e.type === 'hopper' && e.state === 'crouch')) {
-          if (Math.floor(e.t * 16) % 2 === 0) {
-            Render.circle(x + e.w / 2 + e.dir * 5, y + 3, 2.2, { fill: '#ffffff' });
-          }
         }
       } else {
         drawFallback(ctx, e, T, x, y);
       }
 
-      // Micro HP bar appears cleanly above damaged multi-HP enemies
       if (e.hp < e.maxHp && e.maxHp > 1) {
         const bw = Math.max(12, e.w + 2);
         const bx = x + e.w / 2 - bw / 2;
