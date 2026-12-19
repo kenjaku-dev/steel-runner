@@ -138,7 +138,9 @@ Game.switchTo = (n, s) => { last = n; return orig(n, s); };
 
 let boxesDrawn = 0;
 const origBox = Render.box;
+const origRoundBox = Render.roundBox;
 Render.box = (...a) => { boxesDrawn++; return origBox(...a); };
+Render.roundBox = (...a) => { boxesDrawn++; return origRoundBox(...a); };
 
 assert.strictEqual(typeof CONFIG, 'object', 'CONFIG missing');
 assert.strictEqual(typeof Game, 'object', 'Game missing');
@@ -928,5 +930,34 @@ const emptyWorld = { w: 480, h: 270, solids: [] };
 press(' '); apHold.update(1 / 60, emptyWorld); release(' ');
 apDrop.update(1 / 60, emptyWorld);
 assert.ok(apHold.vy < apDrop.vy, 'apex hang-time did not soften gravity when holding jump');
+Input.endFrame();
+
+/* ---------- phase 3 task 3.3: enemies, bosses, backdrop, world ---------- */
+// synchronous boss phase shift inside boss.hurt() (before any pump)
+const syncBoss = Boss.create({ x: 600, y: 202 }, 1);
+syncBoss.hurt(16); // 45 -> 29 => phase 2 immediately
+assert.strictEqual(syncBoss.phase, 2, 'boss.phase must update synchronously in hurt()');
+syncBoss.hurt(15); // 29 -> 14 => phase 3 immediately
+assert.strictEqual(syncBoss.phase, 3, 'boss.phase must enter 3 synchronously in hurt()');
+
+// immediate dead-enemy removal inside Enemies.hurt() (survives hitstop)
+Enemies.spawnAll([{ type: 'walker', x: 200, y: 236 }]);
+const victim = Enemies.list()[0];
+Fx.hitstop(0.08);
+Enemies.hurt(victim, 5);
+assert.strictEqual(Enemies.count(), 0, 'Enemies.hurt must remove defeated enemy immediately');
+Fx.reset();
+
+// enemy prevX/prevY initialized on spawn
+Enemies.spawnAll([{ type: 'flyer', x: 180, y: 90 }]);
+const ef = Enemies.list()[0];
+assert.strictEqual(ef.prevX, 180, 'enemy prevX must snap on spawn');
+assert.strictEqual(ef.prevY, 90, 'enemy prevY must snap on spawn');
+Enemies.clear();
+
+// backdrop accepts alpha & draws cleanly across all 10 themes with fallback
+for (const th of ['grass', 'desert', 'mine', 'factory', 'boss', 'jungle', 'ice', 'sky', 'volcano', 'core']) {
+  Backdrop.draw(th, 240, 20, 2.5);
+}
 
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

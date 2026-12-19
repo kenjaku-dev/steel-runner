@@ -139,7 +139,7 @@ const Bullets = (() => {
     }
 
     const r2 = radius * radius;
-    for (const e of world.enemies ?? []) {
+    for (const e of [...(world.enemies ?? [])]) {
       if (e.hp <= 0) continue;
       if (distSqToRect(b.x, b.y, e) < r2) {
         Enemies.hurt(e, b.dmg);
@@ -212,9 +212,9 @@ const Bullets = (() => {
           }
         }
       }
-      // player bullets -> enemies
+      // player bullets -> enemies (iterate snapshot since hurt() removes immediately)
       if (!dead && !b.hostile && world.enemies) {
-        for (const e of world.enemies) {
+        for (const e of [...world.enemies]) {
           if (e.hp <= 0 || b.hit.has(e.id)) continue;
           if (Physics.overlap(b, e)) {
             if (b.bomb) { explode(b, world); dead = true; break; }

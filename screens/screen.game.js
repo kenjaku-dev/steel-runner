@@ -1,19 +1,22 @@
 /* =============================================================
- * screen.game.js — THE GAME: plays the ONE level registered by
- * the current page (LevelLoader.solo). Touching an open door
- * navigates to the next level's html page (levels advance by
- * page navigation); a boss page's door ends in a victory
- * overlay that returns to the hub. Doors with a key stay
- * locked until the key is grabbed. Every 5th level is a boss
- * (kind 1 at level 5, kind 2 at level 10). Health pickups
- * guide the path and refill one heart; the highest level
- * reached is saved so the menu offers CONTINUE.
+ * screens/screen.game.js — THE GAME: plays the current level
+ * with Nano Banana HD backdrops, painted tiled platforms, soft
+ * ambient lighting, animated checkpoints/key/hearts/portal,
+ * render interpolation (alpha), and hitstop-aware bookkeeping.
  * ============================================================= */
 const ScreenGame = (() => {
   let level, levelIndex, world, player;
   let hasKey = false, victory = false, introT = 0;
-  let activated;    // checkpoint flags touched this level
-  let collected;    // health pickups already used
+  let activated;
+  let collected;
+
+  function fromLevelSelect() {
+    try {
+      return new URLSearchParams(location.search || '').get('from') === 'select';
+    } catch (e) {
+      return false;
+    }
+  }
 
   function enter() {
     levelIndex = LevelLoader.current;
@@ -23,32 +26,46 @@ const ScreenGame = (() => {
     introT = 1.6;
     activated = new Set();
     collected = new Set();
-    LevelLoader.saveProgress(levelIndex + 1); // menu CONTINUE knows this level
+
+    // Previewing a later stage from Level Select does not jump CONTINUE ahead
+    if (!fromLevelSelect()) {
+      LevelLoader.saveProgress(levelIndex + 1);
+    }
+
+    const isBoss = LevelLoader.isBoss(levelIndex);
+    if (typeof Assets !== 'undefined' && Assets.preloadLevel) {
+      Assets.preloadLevel(level, isBoss);
+    }
 
     player = Player.create(level.spawn.x, level.spawn.y);
     Camera.reset();
+    Camera.setArena(isBoss);
     Bullets.clear();
     Particles.clear();
-    Fx.reset(); // fresh page: no leftover hit pulse / flash
-    HUD.showWeaponBar(true); // DOM weapon strip below the canvas
-    Sound.startMusic(level.theme); // each level plays its own song
+    Fx.reset();
+    Fx.fadeIn(0.42);
+    const T = LevelLoader.THEMES[level.theme] ?? LevelLoader.THEMES.grass;
+    Fx.toast('LEVEL ' + (levelIndex + 1), level.name, isBoss ? CONFIG.COLORS.danger : CONFIG.COLORS.primary, 1.8);
+
+    HUD.showWeaponBar(true);
+    Sound.startMusic(level.theme);
 
     world = {
       w: level.w, h: level.h,
       solids: [
-        { x: -8,     y: 0, w: 8, h: level.h, wall: true },
+        { x: -8, y: 0, w: 8, h: level.h, wall: true },
         { x: level.w, y: 0, w: 8, h: level.h, wall: true },
         ...level.platforms,
       ],
       enemies: Enemies.spawnAll(level.enemies),
       player,
     };
-    world.boss = LevelLoader.isBoss(levelIndex)
+    world.boss = isBoss
       ? Boss.create(level.bossSpawn ?? { x: level.w - 160, y: 202 },
                     Math.min(2, Math.floor((levelIndex + 1) / 5)))
       : undefined;
 
-    window.__game = { // test/debug hooks (live getters)
+    window.__game = {
       get player() { return player; },
       get world() { return world; },
       get level() { return level; },
@@ -61,28 +78,56 @@ const ScreenGame = (() => {
 
   const doorRect = () => ({ x: level.exit.x, y: level.exit.y, w: 16, h: 32 });
   const keyRect = () => ({ x: level.key.x, y: level.key.y, w: 8, h: 8 });
-  const hash01 = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
 
   function doorLocked() {
     if (LevelLoader.isBoss(levelIndex)) {
-      return !(world.boss && world.boss.hp <= 0); // opens when the boss falls
+      return !(world.boss && world.boss.hp <= 0);
     }
     return Boolean(level.key) && !hasKey;
   }
 
+  function checkStateTransitions() {
+    if (player.y > world.h + 30) player.die();
+    if (player.dead) {
+      Game.switchTo('gameover');
+      return true;
+    }
+
+    if (!doorLocked() && Physics.overlap(player, doorRect())) {
+      if (LevelLoader.next()) {
+        Sound.play('door');
+        enter();
+      } else if (LevelLoader.isBoss(levelIndex)) {
+        victory = true;
+        LevelLoader.saveProgress(levelIndex + 2);
+        Sound.stopMusic();
+        Sound.play('victory');
+        Fx.flash(0.6);
+      } else {
+        Sound.play('door');
+        Fx.flash(0.35);
+        location.href = 'level' + (levelIndex + 2) + '.html';
+      }
+      return true;
+    }
+    return false;
+  }
+
   function update(dt) {
-    Fx.update(dt); // post-effect timers (hit pulse / flashes decay)
+    Fx.update(dt);
     if (victory) {
-      // boss beaten: Enter/Esc returns to the hub page
       if (Input.confirm() || Input.cancel()) location.href = '../index.html';
       return;
     }
 
-    // music retry: a freshly navigated page's AudioContext starts
-    // suspended until the user's first input; startMusic is a no-op
-    // once this level's song is playing, so it is free after the
-    // first successful hit
     Sound.startMusic(level.theme);
+
+    if (Fx.hitstopActive()) {
+      Camera.update(dt);
+      // Authoritative transitions stay instantaneous even during freeze frames
+      checkStateTransitions();
+      return;
+    }
 
     if (introT > 0) {
       introT -= dt;
@@ -97,22 +142,17 @@ const ScreenGame = (() => {
     Camera.update(dt);
     Particles.update(dt);
 
-    // fell out of the world
-    if (player.y > world.h + 30) player.die();
+    if (checkStateTransitions()) return;
 
-    // death -> game over screen (RETRY / QUIT live there)
-    if (player.dead) {
-      Game.switchTo('gameover');
-      return;
-    }
-
-    // checkpoints (become the respawn point on death)
+    // checkpoints
     for (const cp of level.checkpoints ?? []) {
       if (!activated.has(cp) && Physics.overlap(player, { x: cp.x - 6, y: cp.y - 6, w: 24, h: 30 })) {
         activated.add(cp);
         player.checkpoint = { x: cp.x, y: cp.y };
         Bullets.flash(cp.x + 4, cp.y, CONFIG.COLORS.success);
         Particles.spark(cp.x + 4, cp.y - 8, CONFIG.COLORS.success);
+        Particles.ring(cp.x + 4, cp.y, 4, 24, 0.35, CONFIG.COLORS.success, 1.8);
+        Fx.toast('CHECKPOINT', 'PROGRESS SAVED', CONFIG.COLORS.success, 1.2);
         Sound.play('checkpoint');
       }
     }
@@ -120,42 +160,26 @@ const ScreenGame = (() => {
     // key pickup
     if (level.key && !hasKey && Physics.overlap(player, keyRect())) {
       hasKey = true;
-      Bullets.flash(level.key.x + 4, level.key.y + 4, CONFIG.COLORS.success);
-      Particles.burst(level.key.x + 4, level.key.y + 4, 6, CONFIG.COLORS.primary, { speed: 60 });
+      Bullets.flash(level.key.x + 4, level.key.y + 4, CONFIG.COLORS.primary);
+      Particles.burst(level.key.x + 4, level.key.y + 4, 10, CONFIG.COLORS.primary, { speed: 80 });
+      Particles.ring(level.key.x + 4, level.key.y + 4, 3, 22, 0.32, CONFIG.COLORS.primary, 1.6);
+      Fx.toast('KEY ACQUIRED', 'EXIT DOOR UNLOCKED', CONFIG.COLORS.primary, 1.4);
       Sound.play('pickup');
     }
 
-    // health pickups: refill ONE heart; at full health the heart stays
-    // available (so it can still guide the path and be used when hurt)
+    // health pickups
     for (const pk of level.pickups ?? []) {
       if (collected.has(pk)) continue;
       if (!Physics.overlap(player, { x: pk.x, y: pk.y, w: 10, h: 10 })) continue;
       if (player.hp >= player.maxHp) continue;
       collected.add(pk);
       player.hp = Math.min(player.maxHp, player.hp + 1);
-      Particles.burst(pk.x + 5, pk.y + 5, 8, CONFIG.COLORS.success, {
-        colors: [CONFIG.COLORS.success, '#ffffff'], speed: 70,
+      Particles.burst(pk.x + 5, pk.y + 5, 10, CONFIG.COLORS.success, {
+        colors: [CONFIG.COLORS.success, '#ffffff'], speed: 76,
       });
+      Particles.ring(pk.x + 5, pk.y + 5, 2, 16, 0.28, CONFIG.COLORS.success, 1.4);
+      Fx.dmg(pk.x + 5, pk.y, '+1', CONFIG.COLORS.success);
       Sound.play('heal');
-    }
-
-    // exit door -> next page (or in-page advance when several levels
-    // share one page), or victory when this is the boss page
-    if (!doorLocked() && Physics.overlap(player, doorRect())) {
-      if (LevelLoader.next()) {
-        Sound.play('door'); enter(); // registry mode: next level is here
-      } else if (LevelLoader.isBoss(levelIndex)) {
-        victory = true;              // boss page: victory -> hub
-        LevelLoader.saveProgress(levelIndex + 2); // CONTINUE jumps to the next world
-        Sound.stopMusic();
-        Sound.play('victory');
-        Fx.flash(0.6);               // big moment: white-out
-      } else {
-        Sound.play('door');          // walk through into the next page
-        Fx.flash(0.35);              // white blink across the page cut
-        location.href = 'level' + (levelIndex + 2) + '.html';
-      }
-      return;
     }
 
     if (Input.cancel()) {
@@ -164,183 +188,211 @@ const ScreenGame = (() => {
     }
   }
 
-  // drawFrame = world + HUD only (screen.pause / screen.gameover
-  // call this to draw the frozen game behind their overlays)
-  function drawFrame() {
-    const T = LevelLoader.THEMES[level.theme];
+  function drawPlatform(ctx, s, T, tilePat) {
+    const ground = s.h >= 20;
+    const r = ground ? 2 : 2.5;
+
+    // Soft floating-platform drop shadow
+    if (!ground) {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(s.x + 1, s.y + 3, s.w, s.h, r);
+      else ctx.rect(s.x + 1, s.y + 3, s.w, s.h);
+      ctx.fill();
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(s.x, s.y, s.w, s.h, r);
+    else ctx.rect(s.x, s.y, s.w, s.h);
+    ctx.clip();
+
+    if (tilePat) {
+      ctx.save();
+      ctx.scale(0.18, 0.18);
+      ctx.fillStyle = tilePat;
+      ctx.fillRect(s.x / 0.18, s.y / 0.18, s.w / 0.18, s.h / 0.18);
+      ctx.restore();
+      // Vertical depth shade for solid grounding
+      const sh = ctx.createLinearGradient(0, s.y, 0, s.y + s.h);
+      sh.addColorStop(0, 'rgba(255,255,255,0.08)');
+      sh.addColorStop(1, 'rgba(0,0,0,0.44)');
+      ctx.fillStyle = sh;
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+    } else {
+      ctx.fillStyle = ground ? T.ground : T.plat;
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+    }
+
+    // Lit surface top rim cap
+    ctx.fillStyle = ground ? T.groundTop : T.platTop;
+    ctx.fillRect(s.x, s.y, s.w, ground ? 3.2 : 2.3);
+    ctx.fillStyle = 'rgba(255,255,255,0.26)';
+    ctx.fillRect(s.x, s.y, s.w, 0.9);
+    ctx.restore();
+
+    // Crisp rim outline
+    Render.roundBox(s.x, s.y, s.w, s.h, r, {
+      border: 'rgba(10,14,24,0.72)', borderW: 0.75,
+    });
+  }
+
+  function drawLightPool(ctx, lx, ly, r, color, alpha) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(lx, ly, 1, lx, ly, r);
+    g.addColorStop(0, color);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(lx, ly, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFrame(alpha = 1) {
+    const T = LevelLoader.THEMES[level.theme] ?? LevelLoader.THEMES.grass;
     const C = CONFIG.COLORS;
+    const tNow = performance.now() / 1000;
+    const ctx = Render.ctx;
+    const camX = Camera.prevX + (Camera.x - Camera.prevX) * alpha;
+    const camY = Camera.prevY + (Camera.y - Camera.prevY) * alpha;
+
     Render.clear(T.bg);
+    Backdrop.draw(level.theme, camX, camY, tNow);
 
-    // parallax backdrop (screen space, behind the world)
-    Backdrop.draw(level.theme, Camera.x, Camera.y, performance.now() / 1000);
+    ctx.save();
+    Camera.apply(ctx, alpha);
 
-    // ---- world (camera-transformed) ----
-    Render.ctx.save();
-    Camera.apply(Render.ctx);
-
+    // Painted HD platforms & ground (frustum culled)
+    const tilePat = typeof Assets !== 'undefined' ? Assets.pattern('tile_' + level.theme, ctx) : null;
     for (const s of world.solids) {
       if (s.wall) continue;
-      const ground = s.h >= 20;
-      Render.box(s.x, s.y, s.w, s.h, {
-        fill: ground ? T.ground : T.plat,
-        border: T.platLine,
-      });
-      Render.box(s.x, s.y, s.w, ground ? 3 : 2, {
-        fill: ground ? T.groundTop : T.platTop,
-      });
-      // 16-bit tile texture: under-shadow + deterministic speckles/rivets
-      const ctx = Render.ctx;
-      if (ground) {
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
-        ctx.fillRect(s.x, s.y + s.h - 3, s.w, 3);
-        const n = Math.floor(s.w / 26);
-        for (let k = 0; k < n; k++) {
-          const hx = s.x + 6 + Math.floor(hash01(s.x * 7 + k) * (s.w - 12));
-          const hy = s.y + 8 + Math.floor(hash01(s.x * 13 + k) * (s.h - 14));
-          ctx.fillRect(hx, hy, 2, 1);
-        }
-      } else {
-        ctx.fillStyle = 'rgba(0,0,0,0.25)';
-        ctx.fillRect(s.x, s.y + s.h - 2, s.w, 2);
-        ctx.fillStyle = 'rgba(255,255,255,0.18)';
-        ctx.fillRect(s.x + 2, s.y + 1, 1, 1);
-        ctx.fillRect(s.x + s.w - 3, s.y + 1, 1, 1);
-      }
+      if (s.x + s.w < camX - 24 || s.x > camX + Render.w + 24) continue;
+      drawPlatform(ctx, s, T, tilePat);
     }
 
+    // Checkpoints
     for (const cp of level.checkpoints ?? []) {
       const on = activated.has(cp);
-      const ctx = Render.ctx;
-      const wave = on ? Math.round(Math.sin(performance.now() / 160) * 1.5) : 0;
-      // light beacon column once claimed
+      const wave = on ? Math.sin(tNow * 6) * 1.4 : 0;
       if (on) {
-        ctx.fillStyle = 'rgba(93,220,122,0.10)';
-        ctx.fillRect(cp.x + 1, cp.y - 46, 10, 46);
+        drawLightPool(ctx, cp.x + 4, cp.y - 6, 26, C.success, 0.22);
+        const beam = ctx.createLinearGradient(0, cp.y - 48, 0, cp.y + 14);
+        beam.addColorStop(0, 'rgba(92,224,133,0)');
+        beam.addColorStop(1, 'rgba(92,224,133,0.16)');
+        ctx.fillStyle = beam;
+        ctx.fillRect(cp.x - 1, cp.y - 48, 9, 62);
       }
-      // pole + waving flag
-      ctx.fillStyle = on ? C.success : '#3a3a46';
-      ctx.fillRect(cp.x + 2, cp.y - 12, 3, 28);
-      ctx.fillStyle = on ? C.primary : '#2a2a38';
-      ctx.fillRect(cp.x + 5, cp.y - 10 + wave, 8, 5);
-      ctx.fillRect(cp.x + 5, cp.y - 10 + wave, 2, 7);
-      if (on) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(cp.x + 6, cp.y - 9 + wave, 2, 2);
-      }
+      Render.roundBox(cp.x + 2, cp.y - 12, 2.5, 28, 1, { fill: on ? '#d8ffe4' : '#424a62' });
+      ctx.fillStyle = on ? C.primary : '#2f3548';
+      ctx.beginPath();
+      ctx.moveTo(cp.x + 4.5, cp.y - 10);
+      ctx.lineTo(cp.x + 14, cp.y - 7.5 + wave);
+      ctx.lineTo(cp.x + 4.5, cp.y - 4);
+      ctx.closePath();
+      ctx.fill();
     }
 
+    // Key pickup
     if (level.key && !hasKey) {
-      const bob = Math.round(Math.sin(performance.now() / 250) * 2);
-      const kx = level.key.x, ky = level.key.y + bob;
-      const ctx = Render.ctx;
-      // golden glow halo + pixel key sprite (ring, shaft, teeth)
-      ctx.fillStyle = 'rgba(255,210,63,0.18)';
-      ctx.fillRect(kx - 3, ky - 3, 14, 14);
-      ctx.fillStyle = C.primary;
-      ctx.fillRect(kx, ky, 3, 3);
-      ctx.fillStyle = '#0f0f1b';
-      ctx.fillRect(kx + 1, ky + 1, 1, 1);
-      ctx.fillStyle = C.primary;
-      ctx.fillRect(kx + 3, ky + 1, 5, 1);
-      ctx.fillRect(kx + 6, ky + 2, 1, 2);
-      ctx.fillRect(kx + 7, ky + 2, 1, 3);
-      if (Math.floor(performance.now() / 300) % 4 === 0) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(kx + 1, ky - 1, 1, 1);
+      const bob = Math.sin(tNow * 4) * 2.2;
+      const kx = level.key.x + 4, ky = level.key.y + 4 + bob;
+      drawLightPool(ctx, kx, ky, 18, C.primary, 0.28);
+      const kImg = typeof Assets !== 'undefined' ? Assets.get('key') : null;
+      if (kImg) {
+        Render.sprite(kImg, kx, ky, 14, 6.3, { anchorX: 0.5, anchorY: 0.5, rotate: Math.sin(tNow * 2.5) * 0.1 });
+      } else {
+        Render.circle(kx - 2, ky, 2.2, { border: C.primary, borderW: 1 });
+        Render.line(kx, ky, kx + 4, ky, { color: C.primary, w: 1.2 });
       }
     }
 
-    // health pickups: bobbing pixel heart with a soft glow halo
+    // Health pickups
+    const hImg = typeof Assets !== 'undefined' ? Assets.get('heart') : null;
     for (const pk of level.pickups ?? []) {
       if (collected.has(pk)) continue;
-      const bob = Math.round(Math.sin(performance.now() / 300 + pk.x) * 2);
-      const px = pk.x, py = pk.y + bob;
-      const ctx = Render.ctx;
-      ctx.fillStyle = 'rgba(93,220,122,0.16)';
-      ctx.fillRect(px - 3, py - 3, 16, 14);
-      // 7x6 heart bitmap (same shape as the HUD hearts)
-      const cells = ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...'];
-      for (let r = 0; r < cells.length; r++) {
-        for (let c = 0; c < 7; c++) {
-          if (cells[r][c] === 'X') {
-            ctx.fillStyle = r === 0 && c === 2 ? '#ffffff' : CONFIG.COLORS.danger;
-            ctx.fillRect(px + c, py + r, 1, 1);
-          }
-        }
+      const bob = Math.sin(tNow * 3.4 + pk.x) * 2.0;
+      const px = pk.x + 4, py = pk.y + 4 + bob;
+      drawLightPool(ctx, px, py, 14, C.danger, 0.24);
+      if (hImg) {
+        Render.sprite(hImg, px, py, 10.5, 10.0, { anchorX: 0.5, anchorY: 0.5 });
+      } else {
+        Render.circle(px - 2, py - 1, 2.3, { fill: C.danger });
+        Render.circle(px + 2, py - 1, 2.3, { fill: C.danger });
       }
     }
 
-    // exit door: glowing portal (shimmer when open, sealed when locked)
+    // Exit portal
     const locked = doorLocked();
     const d = doorRect();
-    const ctx = Render.ctx;
-    const tNow = performance.now();
-    if (!locked) {
-      ctx.fillStyle = 'rgba(93,220,122,' + (0.10 + 0.06 * Math.sin(tNow / 220)).toFixed(3) + ')';
-      ctx.fillRect(d.x - 4, d.y + d.h, d.w + 8, 4);
-    }
-    Render.box(d.x, d.y, d.w, d.h, {
-      fill: locked ? '#341c2a' : '#10222a',
-      border: locked ? C.danger : C.success,
+    const portalCol = locked ? C.danger : C.success;
+    drawLightPool(ctx, d.x + d.w / 2, d.y + d.h / 2, locked ? 20 : 34, portalCol, locked ? 0.16 : 0.28);
+    Render.roundBox(d.x - 1, d.y, d.w + 2, d.h, 4, {
+      fill: locked ? 'rgba(42,16,28,0.92)' : 'rgba(12,34,42,0.9)',
+      border: portalCol,
+      borderW: 1.3,
     });
     if (locked) {
-      ctx.fillStyle = 'rgba(255,93,93,0.5)';
-      ctx.fillRect(d.x + 3, d.y + 8, d.w - 6, 3);
-      ctx.fillRect(d.x + 3, d.y + 16, d.w - 6, 3);
-      ctx.fillRect(d.x + 3, d.y + 24, d.w - 6, 3);
-    } else {
-      for (let r = 0; r < 4; r++) {
-        const yy = d.y + 4 + ((r * 9 + tNow / 45) % (d.h - 8));
-        ctx.fillStyle = 'rgba(93,220,122,' + (0.18 + 0.1 * Math.sin(tNow / 200 + r)).toFixed(3) + ')';
-        ctx.fillRect(d.x + 2, Math.round(yy), d.w - 4, 3);
+      for (let r = 0; r < 3; r++) {
+        Render.roundBox(d.x + 2, d.y + 7 + r * 8, d.w - 4, 2.5, 1, { fill: 'rgba(255,93,108,0.68)' });
       }
-      ctx.fillStyle = C.success;
-      ctx.fillRect(d.x + 5, d.y + 12, 6, 8);
+    } else {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(d.x + d.w / 2, d.y + d.h / 2);
+      ctx.strokeStyle = 'rgba(92,224,133,0.75)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 4.5 + Math.sin(tNow * 4) * 1, 11, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(180,255,220,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 3, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
-    player.draw(Render.ctx);
-    Enemies.draw(Render.ctx);
-    Boss.draw(Render.ctx, world.boss);
-    Bullets.draw(Render.ctx);
-    Particles.draw(Render.ctx);
-    Render.ctx.restore();
+    // Soft ambient hero light around player
+    drawLightPool(ctx, player.x + player.w / 2, player.y + player.h / 2, 26, C.secondary, 0.12);
 
-    // ---- HUD (screen space, own module) ----
+    player.draw(ctx, alpha, world.solids);
+    Enemies.draw(ctx, alpha);
+    Boss.draw(ctx, world.boss, alpha);
+    Bullets.draw(ctx, alpha);
+    Particles.draw(ctx, alpha);
+    Fx.drawWorld(ctx);
+    ctx.restore();
+
     HUD.draw({ player, world, level, levelIndex, hasKey });
-    HUD.weaponBar(player); // DOM strip below the canvas
-
-    // post effects ABOVE everything (pause/gameover overlays inherit)
+    HUD.weaponBar(player);
     Fx.draw();
   }
 
-  function draw() {
-    drawFrame();
+  function draw(alpha = 1) {
+    drawFrame(alpha);
     const C = CONFIG.COLORS;
     const cx = Render.w / 2;
 
-    // level intro card
-    if (introT > 0) {
-      Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6,6,12,0.6)' });
-      Render.text('LEVEL ' + (levelIndex + 1), cx, 108, {
-        size: CONFIG.UI.sizeTitle, color: C.primary, align: 'center', shadow: true,
-      });
-      Render.text(level.name, cx, 146, {
-        size: CONFIG.UI.sizeItem, color: C.text, align: 'center', shadow: true,
-      });
-    }
-
-    // victory overlay (boss page): Enter/Esc returns to the hub
     if (victory) {
       const bs = world.boss;
-      Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6,6,12,0.72)' });
-      Render.text('YOU BEAT THE ' + (bs?.short ?? 'BOSS') + '!', cx, 100, {
-        size: CONFIG.UI.sizeTitle, color: C.primary, align: 'center', shadow: true,
+      Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6,8,18,0.68)' });
+      Render.roundBox(cx - 140, 74, 280, 122, 10, {
+        fill: 'rgba(14,18,32,0.92)',
+        border: C.primary,
+        borderW: 1.2,
+        glow: C.primary,
+        blur: 16,
       });
-      Render.text(bs?.victoryLine ?? 'THE GATE IS OPEN', cx, 140, {
-        size: CONFIG.UI.sizeItem, color: C.text, align: 'center', shadow: true,
+      Render.glowText('YOU BEAT THE ' + (bs?.short ?? 'BOSS') + '!', cx, 96, {
+        size: 16, color: C.primary, align: 'center', glow: C.primary, blur: 10,
       });
-      Render.text('ENTER = MENU', cx, 168, {
-        size: CONFIG.UI.sizeSmall, color: C.textDim, align: 'center', shadow: true,
+      Render.text(bs?.victoryLine ?? 'THE GATE IS OPEN', cx, 128, {
+        size: 8.5, color: C.text, align: 'center', shadow: true,
+      });
+      Render.text('PRESS ENTER OR ESC TO RETURN TO MENU', cx, 162, {
+        size: 6.5, mono: true, color: C.textDim, align: 'center',
       });
     }
   }
