@@ -19,15 +19,15 @@ const Assets = (() => {
     charger: 'assets/sprites/enemy_charger.png',
   };
 
-  // Relative draw geometry (logical px) for overlaying right-facing
-  // weapons onto the unarmed player sprite's forward hand.
+  // Aspect-accurate draw geometry (logical px) for overlaying right-facing
+  // Nano Banana weapons onto the unarmed player sprite's forward hand.
   const WEAPON_ANCHORS = {
-    pistol:  { w: 10, h: 6,  gripX: 0.22, gripY: 0.58, handX: 9.0, handY: 8.6, melee: false },
-    shotgun: { w: 14, h: 6,  gripX: 0.28, gripY: 0.60, handX: 8.8, handY: 8.6, melee: false },
-    laser:   { w: 15, h: 7,  gripX: 0.26, gripY: 0.56, handX: 8.8, handY: 8.4, melee: false },
-    sword:   { w: 18, h: 8,  gripX: 0.16, gripY: 0.52, handX: 8.6, handY: 8.4, melee: true },
-    grenade: { w: 7,  h: 8,  gripX: 0.45, gripY: 0.58, handX: 9.2, handY: 8.8, melee: false },
-    seeker:  { w: 16, h: 8,  gripX: 0.30, gripY: 0.55, handX: 8.5, handY: 8.0, melee: false },
+    pistol:  { w: 8.5,  h: 6.0, gripX: 0.26, gripY: 0.72, handX: 10.6, handY: 7.6, melee: false },
+    shotgun: { w: 13.5, h: 5.1, gripX: 0.28, gripY: 0.62, handX: 10.4, handY: 7.8, melee: false },
+    laser:   { w: 14.5, h: 4.7, gripX: 0.28, gripY: 0.65, handX: 10.4, handY: 7.8, melee: false },
+    sword:   { w: 19.0, h: 3.4, gripX: 0.18, gripY: 0.50, handX: 10.2, handY: 7.6, melee: true },
+    grenade: { w: 4.2,  h: 6.4, gripX: 0.50, gripY: 0.58, handX: 10.8, handY: 7.9, melee: false },
+    seeker:  { w: 12.2, h: 7.0, gripX: 0.34, gripY: 0.65, handX: 10.0, handY: 7.4, melee: false },
   };
 
   const PATHS = {
