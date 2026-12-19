@@ -360,7 +360,7 @@ const ScreenGame = (() => {
     player.draw(ctx, alpha, world.solids);
     Enemies.draw(ctx, alpha);
     Boss.draw(ctx, world.boss, alpha);
-    Bullets.draw(ctx, alpha);
+    Bullets.draw(ctx, alpha, world.solids);
     Particles.draw(ctx, alpha);
     Fx.drawWorld(ctx);
     ctx.restore();

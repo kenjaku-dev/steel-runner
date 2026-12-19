@@ -1,10 +1,11 @@
 /* =============================================================
- * entities/player.js — player physics, kinesthetic feel, dynamic
- * physics scarf, unarmed HD Nano Banana sprite, active weapon
- * overlay (assets/weapons/*.png), and fallback pixel sprite.
+ * entities/player.js — player physics, kinesthetic feel,
+ * 3-hit Sword Combo + lunge, per-weapon attack choreography,
+ * 360° double-jump spin, turn-flip squash, stride dust puffs,
+ * ghost afterimages, dynamic physics scarf, unarmed HD Nano
+ * Banana sprite + active weapon overlay.
  * ============================================================= */
 const Player = (() => {
-  // Fallback pixel sprite palette (includes 'G' visor mid-tone fix)
   const PAL = {
     O: '#0e0e1c',
     H: CONFIG.COLORS.secondary,
@@ -106,7 +107,7 @@ const Player = (() => {
     s[0].x = ax;
     s[0].y = ay;
     const segLen = 2.6;
-    const breeze = -p.facing * (12 + Math.min(26, Math.abs(p.vx) * 0.22));
+    const breeze = -p.facing * (12 + Math.min(30, Math.abs(p.vx) * 0.24));
     for (let i = 1; i < s.length; i++) {
       const prev = s[i - 1];
       const cur = s[i];
@@ -131,7 +132,7 @@ const Player = (() => {
     const nextBox = { x: p.x, y: p.y + p.vy * dt, w: p.w, h: p.h };
     for (const s of solids) {
       if (!Physics.overlap(nextBox, s)) continue;
-      if (s.y + s.h > p.y + 1.5) continue; // not hitting underside of ceiling
+      if (s.y + s.h > p.y + 1.5) continue;
       const rightPen = (p.x + p.w) - s.x;
       const leftPen = (s.x + s.w) - p.x;
       if (rightPen > 0 && rightPen <= maxNudge) {
@@ -175,9 +176,19 @@ const Player = (() => {
       weapon: 0,
       cooldown: 0,
       recoilT: 0,
+      recoilKind: 'pistol',
       slashAnimT: 0,
+      slashAnimDur: 0.16,
       swapPop: 0,
       hitFlash: 0,
+      comboStep: 0,     // 0 idle, 1 SLASH, 2 CROSS, 3 FINISHER
+      comboT: 0,        // window left to chain next sword hit
+      lungeT: 0,        // brief speed-cap lift during sword lunge
+      spinT: 0,         // double-jump 360° flip remaining
+      turnT: 0,         // snappy facing-flip squash timer
+      stepT: 0,         // running footstep dust timer
+      ghostT: 0,
+      ghosts: [],
       maxHp, hp: maxHp, hpTrail: maxHp,
       invincibleT: 0,
       deaths: 0,
@@ -187,6 +198,11 @@ const Player = (() => {
       spawnX: x, spawnY: y,
       checkpoint: null,
       scarf: makeScarf(x + P.w / 2, y + 6),
+
+      pushGhost(color = '#4fd6e0') {
+        if (this.ghosts.length >= 6) this.ghosts.shift();
+        this.ghosts.push({ x: this.x, y: this.y, facing: this.facing, life: 0.18, life0: 0.18, color });
+      },
 
       update(dt, world) {
         if (this.dead) return;
@@ -200,8 +216,22 @@ const Player = (() => {
         this.swapPop = Math.max(0, this.swapPop - dt);
         this.hitFlash = Math.max(0, this.hitFlash - dt);
         this.turnDustT = Math.max(0, this.turnDustT - dt);
+        this.turnT = Math.max(0, this.turnT - dt);
+        this.spinT = Math.max(0, this.spinT - dt);
+        this.lungeT = Math.max(0, this.lungeT - dt);
+        this.stepT = Math.max(0, this.stepT - dt);
+        this.ghostT = Math.max(0, this.ghostT - dt);
 
-        // Smooth delayed damage trail for HUD bar
+        if (this.comboT > 0) {
+          this.comboT -= dt;
+          if (this.comboT <= 0) this.comboStep = 0;
+        }
+
+        for (let i = this.ghosts.length - 1; i >= 0; i--) {
+          this.ghosts[i].life -= dt;
+          if (this.ghosts[i].life <= 0) this.ghosts.splice(i, 1);
+        }
+
         if (this.hpTrail > this.hp) {
           this.hpTrail = Math.max(this.hp, this.hpTrail - dt * 2.8);
         } else {
@@ -210,19 +240,30 @@ const Player = (() => {
 
         const runDir = (Input.right() ? 1 : 0) - (Input.left() ? 1 : 0);
         if (runDir !== 0) {
+          if (runDir !== this.facing) {
+            this.turnT = 0.085;
+            this.facing = runDir;
+          }
           const reversing = this.grounded && Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== runDir;
           this.vx += runDir * P.accel * (reversing ? F.turnAccelMult : 1) * dt;
           if (reversing && Math.abs(this.vx) > 45 && this.turnDustT <= 0) {
             Particles.puff(this.x + this.w / 2, this.y + this.h);
             this.turnDustT = 0.14;
           }
-          this.facing = runDir;
         } else {
           const f = P.friction * dt;
           this.vx = Math.abs(this.vx) <= f ? 0 : this.vx - Math.sign(this.vx) * f;
         }
-        if (this.vx > P.speed) this.vx = P.speed;
-        if (this.vx < -P.speed) this.vx = -P.speed;
+        const maxVx = this.lungeT > 0 ? Math.max(P.speed, 165) : P.speed;
+        if (this.vx > maxVx) this.vx = maxVx;
+        if (this.vx < -maxVx) this.vx = -maxVx;
+
+        // Running footstep dust rhythm
+        if (this.grounded && Math.abs(this.vx) > 65 && this.stepT <= 0) {
+          this.stepT = 0.22;
+          Particles.smoke(this.x + this.w / 2 - this.facing * 3, this.y + this.h - 0.5,
+            -this.facing * 12, -8, 0.22, 'rgba(195,205,225,0.65)', 1.8, 10);
+        }
 
         // weapons: select (1..N, Q/E, wheel) + fire
         this.cooldown = Math.max(0, this.cooldown - dt);
@@ -254,21 +295,27 @@ const Player = (() => {
             this.jumpsLeft--;
             this.vy = -P.jumpVel * P.airJump;
             this.jumpBuffer = 0;
+            this.spinT = 0.28; // crisp 360° air-jump flip
+            this.pushGhost('#4fd6e0');
             Sound.play('jump2');
             Particles.puff(this.x + this.w / 2, this.y + this.h, 'rgba(143,240,246,0.7)');
             Particles.ring(this.x + this.w / 2, this.y + this.h, 2, 13, 0.24, '#4fd6e0', 1.4);
           }
         }
 
-        // variable jump height + subtle apex hang-time
+        // variable jump height + apex hang-time
         const jumpHeld = Input.down(' ', 'ArrowUp', 'w');
         if (!jumpHeld && this.vy < -P.jumpCut) this.vy = -P.jumpCut;
         const gravScale = (!this.grounded && jumpHeld && Math.abs(this.vy) < F.apexVy)
           ? F.apexGravScale : 1;
-
         this.vy = Math.min(this.vy + P.gravity * gravScale * dt, P.maxFall);
 
-        // ceiling corner correction preserves upward jump momentum
+        // Ghost afterimage trails during air-jump spin, fast fall, or sword lunge
+        if ((this.spinT > 0 || this.lungeT > 0 || this.vy > 215) && this.ghostT <= 0) {
+          this.ghostT = 0.045;
+          this.pushGhost(this.comboStep === 3 ? '#ffd23f' : '#4fd6e0');
+        }
+
         cornerCorrect(this, world.solids, dt);
 
         const wasGrounded = this.grounded;
@@ -277,9 +324,9 @@ const Player = (() => {
         this.animT += dt;
         updateScarf(this, dt);
 
-        // landing juice
         if (!wasGrounded && this.grounded && vyBefore > 180) {
           this.landT = 0.14;
+          this.spinT = 0;
           Particles.puff(this.x + this.w / 2, this.y + this.h);
           Sound.play('land');
         }
@@ -290,8 +337,13 @@ const Player = (() => {
         const next = ((i % n) + n) % n;
         if (next === this.weapon) return;
         this.weapon = next;
-        this.cooldown = Math.max(this.cooldown, 0.08);
+        // Cap residual heavy-weapon cooldown so swapping to sword/pistol feels snappy
+        this.cooldown = Math.max(Math.min(this.cooldown, 0.12), 0.08);
         this.swapPop = 0.14;
+        if (!Weapons.get(next).melee) {
+          this.comboStep = 0;
+          this.comboT = 0;
+        }
         Sound.play('swap');
       },
 
@@ -300,20 +352,51 @@ const Player = (() => {
       },
 
       fire() {
+        const wKey = Weapons.order[this.weapon];
         const def = Weapons.get(this.weapon);
-        Sound.play(Weapons.order[this.weapon]);
-        this.cooldown = def.fireRate;
+        Sound.play(wKey);
+
         if (def.melee) {
-          this.slashAnimT = 0.16;
-          Bullets.slash(def, this.x + this.w / 2, this.y + this.h / 2, this.facing);
+          const combo = def.combo || [{ dmg: def.dmg, reach: def.reach, fireRate: def.fireRate, ttl: 0.14, lunge: 50, color: def.color }];
+          const nextStep = this.comboT > 0 ? ((this.comboStep % combo.length) + 1) : 1;
+          const stepDef = combo[nextStep - 1];
+          this.comboStep = nextStep;
+          this.comboT = nextStep === combo.length ? 0.35 : (def.comboWindow ?? 0.62);
+          this.cooldown = stepDef.fireRate;
+          this.slashAnimDur = stepDef.ttl;
+          this.slashAnimT = stepDef.ttl;
+          this.lungeT = nextStep === combo.length ? 0.16 : 0.09;
+          this.vx = this.facing * Math.max(Math.abs(this.vx) * 0.5, stepDef.lunge);
+          if (nextStep === combo.length) {
+            this.pushGhost('#ffd23f');
+            Particles.ring(this.x + this.w / 2, this.y + this.h / 2, 4, 24, 0.25, '#ffd23f', 1.8);
+          }
+          Bullets.slash(def, this.x + this.w / 2, this.y + this.h / 2, this.facing, nextStep, stepDef);
           return;
         }
-        this.recoilT = 0.10;
+
+        this.cooldown = def.fireRate;
+        this.recoilKind = wKey;
+        this.recoilT = wKey === 'shotgun' ? 0.18 : (wKey === 'grenade' ? 0.20 : (wKey === 'laser' ? 0.16 : 0.10));
         const mx = this.facing > 0 ? this.x + this.w + 3 : this.x - 3;
         const my = this.y + 7.5;
         Bullets.fire(def, mx, my, this.facing);
         Bullets.flash(mx, my, def.color);
         this.vx -= this.facing * def.kick;
+
+        // Per-weapon firing juice
+        if (wKey === 'pistol') {
+          Particles.casing(this.x + this.w / 2, this.y + 6, this.facing, '#ffd23f');
+        } else if (wKey === 'shotgun') {
+          Particles.casing(this.x + this.w / 2, this.y + 6, this.facing, '#ff5d6c');
+          Particles.smoke(mx, my, this.facing * 26, -12, 0.34, 'rgba(235,230,220,0.72)', 3.8, -10);
+          Particles.ring(mx, my, 2, 12, 0.18, '#ff9f45', 1.3);
+        } else if (wKey === 'laser') {
+          Particles.ring(mx, my, 2, 14, 0.20, '#4fd6e0', 1.4);
+          Particles.spark(mx, my, '#8ff0f6');
+        } else if (wKey === 'seeker') {
+          Particles.smoke(this.x + this.w / 2 - this.facing * 5, my, -this.facing * 35, -6, 0.35, 'rgba(200,190,230,0.68)', 3.2, -8);
+        }
       },
 
       hurt(dmgBase, fromDir) {
@@ -352,6 +435,11 @@ const Player = (() => {
         this.hpTrail = this.maxHp;
         this.invincibleT = 2.0;
         this.dead = false;
+        this.comboStep = 0;
+        this.comboT = 0;
+        this.spinT = 0;
+        this.lungeT = 0;
+        this.ghosts.length = 0;
         this.scarf = makeScarf(cp.x + this.w / 2, cp.y + 6);
       },
 
@@ -361,21 +449,18 @@ const Player = (() => {
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        // dark outline
         ctx.strokeStyle = 'rgba(20, 10, 18, 0.72)';
         ctx.lineWidth = 3.2;
         ctx.beginPath();
         ctx.moveTo(s[0].x, s[0].y);
         for (let i = 1; i < s.length; i++) ctx.lineTo(s[i].x, s[i].y);
         ctx.stroke();
-        // crimson flowing silk
         ctx.strokeStyle = CONFIG.COLORS.danger;
         ctx.lineWidth = 2.0;
         ctx.beginPath();
         ctx.moveTo(s[0].x, s[0].y);
         for (let i = 1; i < s.length; i++) ctx.lineTo(s[i].x, s[i].y);
         ctx.stroke();
-        // bright upper highlight near collar
         ctx.strokeStyle = '#ff98a4';
         ctx.lineWidth = 0.8;
         ctx.beginPath();
@@ -390,22 +475,41 @@ const Player = (() => {
           w: 10, h: 5, gripX: 0.25, gripY: 0.5, handX: 10, handY: 7.8, melee: false,
         };
         const img = typeof Assets !== 'undefined' ? Assets.get('weapon_' + wKey) : null;
-        const recoilX = this.recoilT > 0 ? -(this.recoilT / 0.10) * 2.2 : 0;
+        let recoilX = 0, recoilY = 0, rot = 0;
         const popScale = this.swapPop > 0 ? 1 + (this.swapPop / 0.14) * 0.22 : 1;
-        let rot = 0;
+
         if (anc.melee) {
           if (this.slashAnimT > 0) {
-            const p = 1 - this.slashAnimT / 0.16;
-            rot = -1.2 + p * 2.3;
+            const p = 1 - this.slashAnimT / Math.max(0.05, this.slashAnimDur);
+            if (this.comboStep === 2) rot = 1.25 - p * 2.5;
+            else if (this.comboStep === 3) rot = -1.7 + p * 3.4;
+            else rot = -1.25 + p * 2.35;
           } else {
-            rot = -0.35;
+            rot = this.comboStep === 1 ? 0.65 : (this.comboStep === 2 ? -0.9 : -0.35);
           }
         } else if (this.recoilT > 0) {
-          rot = -(this.recoilT / 0.10) * 0.18;
+          if (this.recoilKind === 'grenade') {
+            const p = this.recoilT / 0.20;
+            recoilX = -p * 2.5;
+            recoilY = -Math.sin(p * Math.PI) * 5.2;
+            rot = -p * 1.1;
+          } else if (this.recoilKind === 'shotgun') {
+            const p = this.recoilT / 0.18;
+            recoilX = -p * 3.4;
+            rot = -p * 0.34;
+          } else if (this.recoilKind === 'laser') {
+            const p = this.recoilT / 0.16;
+            recoilX = -p * 2.4;
+            rot = -p * 0.12;
+          } else {
+            const p = this.recoilT / 0.10;
+            recoilX = -p * 2.0;
+            rot = -p * 0.24;
+          }
         }
 
         ctx.save();
-        ctx.translate(anc.handX + recoilX, anc.handY);
+        ctx.translate(anc.handX + recoilX, anc.handY + recoilY);
         ctx.rotate(rot);
         ctx.scale(popScale, popScale);
         if (img) {
@@ -421,8 +525,25 @@ const Player = (() => {
       draw(ctx, alpha = 1, solids = null) {
         const x = this.prevX + (this.x - this.prevX) * alpha;
         const y = this.prevY + (this.y - this.prevY) * alpha;
+        const hd = typeof Assets !== 'undefined' ? Assets.get('player') : null;
+        const hdFlash = (this.hitFlash > 0 && typeof Assets !== 'undefined') ? Assets.flash('player') : null;
 
-        // Grounded contact shadow projected onto nearest solid below
+        // Ghost afterimages behind player
+        if (hd && this.ghosts.length > 0) {
+          for (const g of this.ghosts) {
+            const gt = Math.max(0, g.life / g.life0);
+            ctx.save();
+            ctx.globalAlpha = gt * 0.28;
+            ctx.globalCompositeOperation = 'lighter';
+            const drawH = 19.6, drawW = drawH * (111 / 160);
+            Render.sprite(hd, g.x + this.w / 2, g.y + this.h, drawW, drawH, {
+              flipX: g.facing < 0, anchorX: 0.5, anchorY: 1,
+            });
+            ctx.restore();
+          }
+        }
+
+        // Grounded contact shadow
         if (solids) {
           const sy = shadowY(x + this.w / 2, y + this.h, solids);
           if (sy !== null && sy - (y + this.h) < 56) {
@@ -437,10 +558,7 @@ const Player = (() => {
           }
         }
 
-        // Dynamic physics scarf trails behind the character
-        const invAlpha = this.invincibleT > 0
-          ? (0.58 + 0.36 * Math.sin(this.animT * 28))
-          : 1;
+        const invAlpha = this.invincibleT > 0 ? (0.58 + 0.36 * Math.sin(this.animT * 28)) : 1;
         ctx.save();
         ctx.globalAlpha = invAlpha;
         this.drawScarf(ctx);
@@ -448,34 +566,39 @@ const Player = (() => {
         const moving = this.grounded && Math.abs(this.vx) > 6;
         const speedFrac = Math.min(1, Math.abs(this.vx) / CONFIG.PLAYER.speed);
         const bob = moving ? Math.abs(Math.sin(this.animT * 14)) * -1.4 * speedFrac : Math.sin(this.animT * 3) * 0.35;
-        const tilt = moving ? (0.09 * speedFrac) : (!this.grounded ? (this.vy < 0 ? -0.08 : 0.08) : 0);
+        let tilt = moving ? (0.10 * speedFrac) : (!this.grounded ? (this.vy < 0 ? -0.09 : 0.09) : 0);
+        if (this.recoilT > 0 && this.recoilKind === 'shotgun') tilt -= 0.14;
+        else if (this.recoilT > 0 && this.recoilKind === 'laser') tilt -= 0.09;
+        else if (this.lungeT > 0) tilt += 0.18;
 
         let sx = 1, sy = 1;
         if (this.landT > 0) {
           const lp = this.landT / 0.14;
-          sx = 1 + lp * 0.22;
-          sy = 1 - lp * 0.20;
+          sx = 1 + lp * 0.24;
+          sy = 1 - lp * 0.22;
         } else if (!this.grounded && this.vy < -80) {
-          sx = 0.91;
-          sy = 1.09;
+          sx = 0.90; sy = 1.10;
         } else if (!this.grounded && this.vy > 110) {
-          sx = 0.94;
-          sy = 1.06;
+          sx = 0.93; sy = 1.07;
+        }
+        // Snappy facing-flip squash
+        if (this.turnT > 0) {
+          sx *= 0.62 + (1 - this.turnT / 0.085) * 0.38;
         }
 
+        const spinAngle = this.spinT > 0 ? (1 - this.spinT / 0.28) * Math.PI * 2 : 0;
         const wKey = Weapons.order[this.weapon];
         const wdef = Weapons.get(this.weapon);
-        const hd = typeof Assets !== 'undefined' ? Assets.get('player') : null;
-        const hdFlash = (this.hitFlash > 0 && typeof Assets !== 'undefined') ? Assets.flash('player') : null;
 
-        ctx.translate(x + this.w / 2, y + this.h);
+        ctx.translate(x + this.w / 2, y + this.h / 2);
+        if (spinAngle !== 0) ctx.rotate(spinAngle * this.facing);
+        ctx.translate(0, this.h / 2);
         if (this.facing < 0) ctx.scale(-1, 1);
         ctx.scale(sx, sy);
         ctx.rotate(tilt);
         ctx.translate(-this.w / 2, -this.h + bob);
 
         if (hd) {
-          // Aspect-accurate draw (111x160 = 0.694) anchored cleanly at feet
           const drawH = 19.6;
           const drawW = drawH * (111 / 160);
           ctx.drawImage(hdFlash || hd, (this.w - drawW) / 2, this.h - drawH, drawW, drawH);
@@ -500,6 +623,17 @@ const Player = (() => {
           else ctx.fillRect(11, 7, 4, 2);
         }
         ctx.restore();
+
+        // Compact diegetic sword combo pips above head while chain window is active
+        if (this.comboStep > 0 && this.comboT > 0 && Weapons.get(this.weapon).melee) {
+          for (let i = 0; i < 3; i++) {
+            const px = x + this.w / 2 - 5 + i * 5;
+            const py = y - 6;
+            Render.circle(px, py, 1.5, {
+              fill: i < this.comboStep ? (this.comboStep === 3 ? '#ffd23f' : '#8ff0f6') : 'rgba(130,152,200,0.3)',
+            });
+          }
+        }
       },
     };
   }

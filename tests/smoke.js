@@ -1038,4 +1038,54 @@ assert.ok(LevelLoader.scaleFor(8).hpScale > LevelLoader.scaleFor(0).hpScale, 'L9
 assert.ok(LevelLoader.scaleFor(8).speedScale > LevelLoader.scaleFor(0).speedScale, 'L9 speedScale must exceed L1');
 assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRateScale, 'L9 fireRateScale must be faster than L1');
 
+/* ---------- v0.9.5 slice B: 3-hit sword combo, deflect, weapon animations ---------- */
+{
+  const cp = Player.create(100, 230);
+  const cw = { w: 600, h: 270, solids: [{ x: 0, y: 246, w: 600, h: 24 }], enemies: [] };
+  cp.switchWeapon(3); // SWORD
+  cp.cooldown = 0;
+  Bullets.clear();
+
+  // Hit 1: SLASH (dmg 2)
+  cp.fire();
+  assert.strictEqual(cp.comboStep, 1, 'first sword swing must be comboStep 1');
+  assert.strictEqual(Bullets.first().dmg, 2, 'combo hit 1 must deal 2 dmg');
+  assert.strictEqual(Bullets.first().comboStep, 1, 'slash must carry comboStep 1');
+
+  // Hit 2: CROSS (dmg 2)
+  cp.cooldown = 0;
+  Bullets.clear();
+  cp.fire();
+  assert.strictEqual(cp.comboStep, 2, 'second sword swing must be comboStep 2');
+  assert.strictEqual(Bullets.first().dmg, 2, 'combo hit 2 must deal 2 dmg');
+
+  // Hit 3: FINISHER (dmg 4, wider reach, lunge)
+  cp.cooldown = 0;
+  cp.vx = 0;
+  Bullets.clear();
+  cp.fire();
+  assert.strictEqual(cp.comboStep, 3, 'third sword swing must be comboStep 3 FINISHER');
+  assert.strictEqual(Bullets.first().dmg, 4, 'finisher hit 3 must deal 4 dmg');
+  assert.ok(Bullets.first().reach >= 42, 'finisher reach must widen');
+  assert.ok(cp.vx > 50, 'finisher must lunge forward');
+
+  // Sword deflect: destroys small hostile orb inside slash hitbox
+  Bullets.clear();
+  const bossWaveDummy = { x: 120, y: 226, vx: -80, vy: 0, w: 4, h: 4, dmg: 1, hostile: true, range: 200, color: '#ff5d6c' };
+  Bullets.spawnRaw(bossWaveDummy);
+  Bullets.slash(Weapons.defs.sword, cp.x + cp.w / 2, cp.y + cp.h / 2, 1, 1);
+  Bullets.update(1 / 60, cw);
+  assert.strictEqual(Bullets.countHostile(), 0, 'sword slash must deflect/cut small hostile orbs');
+  Bullets.clear();
+
+  // Double jump triggers 360 spin timer
+  cp.grounded = false; cp.coyote = 0; cp.jumpsLeft = 1; cp.spinT = 0;
+  press(' '); cp.update(1 / 60, cw); release(' ');
+  assert.ok(cp.spinT > 0, 'double jump must start somersault spin animation');
+  Input.endFrame();
+
+  // Weapon casing helper exists for pistol ejection
+  assert.strictEqual(typeof Particles.casing, 'function', 'Particles.casing missing');
+}
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

@@ -117,6 +117,21 @@ const Particles = (() => {
     }
   }
 
+  // Spinning ejecting brass casing (pistol / shotgun feel)
+  function casing(x, y, facing = 1, color = '#ffd23f') {
+    push({
+      kind: 'rect',
+      x, y,
+      vx: -facing * (28 + Math.random() * 24),
+      vy: -(68 + Math.random() * 28),
+      life: 0.42,
+      life0: 0.42,
+      color,
+      size: 1.8,
+      grav: 280,
+    });
+  }
+
   function update(dt) {
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i];
@@ -219,7 +234,7 @@ const Particles = (() => {
   }
 
   return {
-    spawn, glow, smoke, ring, burst, puff, spark,
+    spawn, glow, smoke, ring, burst, puff, spark, casing,
     update, draw, cullAndDraw,
     count: () => list.length,
     clear: () => { list.length = 0; },

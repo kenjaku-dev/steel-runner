@@ -43,6 +43,7 @@ const Bullets = (() => {
       cx: o.cx, cy: o.cy,
       facing: o.facing,
       reach: o.reach,
+      comboStep: o.comboStep ?? 0,
       lockTarget: null,
       trailT: 0,
     };
@@ -97,22 +98,26 @@ const Bullets = (() => {
     list.push(make(o));
   }
 
-  function slash(def, cx, cy, facing) {
-    const reach = def.reach;
+  function slash(def, cx, cy, facing, comboStep = 1, stepDef = null) {
+    const reach = stepDef ? stepDef.reach : def.reach;
+    const dmg = stepDef ? stepDef.dmg : def.dmg;
+    const ttl = stepDef ? stepDef.ttl : 0.14;
+    const color = stepDef ? stepDef.color : def.color;
     list.push(make({
       x: cx + (facing > 0 ? 4 : -4 - reach),
-      y: cy - reach * 0.35,
-      w: reach, h: reach * 0.7,
+      y: cy - reach * (comboStep === 3 ? 0.52 : 0.38),
+      w: reach, h: reach * (comboStep === 3 ? 1.04 : 0.76),
       vx: 0, vy: 0,
-      dmg: def.dmg,
+      dmg,
       pierce: 99,
-      color: def.color,
+      color,
       maxDist: Infinity,
       hostile: false,
       kind: 'slash',
       noWall: true,
-      ttl: 0.14, ttl0: 0.14,
+      ttl, ttl0: ttl,
       cx, cy, facing, reach,
+      comboStep,
     }));
   }
 
@@ -212,6 +217,20 @@ const Bullets = (() => {
           }
         }
       }
+      // Sword slash deflects/cuts small hostile projectiles (not wide boss shockwaves)
+      if (!dead && b.kind === 'slash') {
+        for (let j = list.length - 1; j >= 0; j--) {
+          const hb = list[j];
+          if (!hb || !hb.hostile || hb.bomb || hb.h >= 10) continue;
+          if (Physics.overlap(b, hb)) {
+            Particles.spark(hb.x + hb.w / 2, hb.y + hb.h / 2, '#8ff0f6');
+            Particles.ring(hb.x + hb.w / 2, hb.y + hb.h / 2, 2, 10, 0.18, '#ffd23f', 1.2);
+            Sound.play('swap');
+            list.splice(j, 1);
+            if (j < i) i--;
+          }
+        }
+      }
       // player bullets -> enemies (iterate snapshot since hurt() removes immediately)
       if (!dead && !b.hostile && world.enemies) {
         for (const e of [...world.enemies]) {
@@ -219,12 +238,14 @@ const Bullets = (() => {
           if (Physics.overlap(b, e)) {
             if (b.bomb) { explode(b, world); dead = true; break; }
             b.hit.add(e.id);
-            Enemies.hurt(e, b.dmg);
+            const kbDir = b.kind === 'slash' ? b.facing : (Math.sign(b.vx) || 1);
+            const kbForce = b.kind === 'slash' ? (b.comboStep === 3 ? 135 : 65) : 32;
+            Enemies.hurt(e, b.dmg, kbDir, kbForce);
             if (typeof Fx !== 'undefined' && Fx.dmg) {
-              Fx.dmg(e.x + e.w / 2, e.y, b.dmg, b.kind === 'slash' ? '#ffffff' : b.color);
+              Fx.dmg(e.x + e.w / 2, e.y, b.dmg, b.comboStep === 3 ? '#ffd23f' : (b.kind === 'slash' ? '#ffffff' : b.color));
             }
-            if (b.kind === 'slash' && e.hp <= 0 && typeof Fx !== 'undefined' && Fx.hitstop) {
-              Fx.hitstop(0.028);
+            if (b.kind === 'slash' && (e.hp <= 0 || b.comboStep === 3) && typeof Fx !== 'undefined' && Fx.hitstop) {
+              Fx.hitstop(b.comboStep === 3 ? 0.036 : 0.026);
             }
             Particles.spark(b.x, b.y, b.color);
             if (b.pierce > 0) b.pierce--;
@@ -266,43 +287,91 @@ const Bullets = (() => {
 
   function drawSlash(ctx, b) {
     const prog = 1 - b.ttl / b.ttl0;
-    const a0 = -1.4, a1 = 0.92;
-    const tip = a0 + (a1 - a0) * (1 - Math.pow(1 - prog, 2));
+    const eased = 1 - Math.pow(1 - prog, 2.2);
+    const step = b.comboStep || 1;
+    // Step 1: downward slash, Step 2: upward reverse cross-slash, Step 3: heavy gold-cyan finisher
+    const a0 = step === 2 ? 0.95 : (step === 3 ? -1.85 : -1.4);
+    const a1 = step === 2 ? -1.35 : (step === 3 ? 1.35 : 0.92);
+    const tip = a0 + (a1 - a0) * eased;
+    const anticlockwise = step === 2;
+    const tailAngle = anticlockwise ? Math.min(a0, tip + 1.1) : Math.max(a0, tip - (step === 3 ? 1.6 : 1.05));
+
     ctx.save();
     ctx.translate(b.cx, b.cy);
     ctx.scale(b.facing, 1);
     ctx.globalCompositeOperation = 'lighter';
-    // Wide outer energy bloom
-    ctx.globalAlpha = 0.28 * (1 - prog * 0.5);
-    ctx.strokeStyle = '#4fd6e0';
-    ctx.lineWidth = 8.5;
     ctx.lineCap = 'round';
+
+    // Wide outer energy bloom
+    ctx.globalAlpha = (step === 3 ? 0.42 : 0.28) * (1 - prog * 0.45);
+    ctx.strokeStyle = step === 3 ? '#ffd23f' : '#4fd6e0';
+    ctx.lineWidth = step === 3 ? 11.5 : 8.2;
     ctx.beginPath();
-    ctx.arc(0, 0, b.reach * 0.96, Math.max(a0, tip - 1.1), tip);
+    ctx.arc(0, 0, b.reach * 0.94, tailAngle, tip, anticlockwise);
     ctx.stroke();
+
+    // Inner cross crescent for finisher
+    if (step === 3) {
+      ctx.globalAlpha = 0.72 * (1 - prog * 0.35);
+      ctx.strokeStyle = '#8ff0f6';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.reach * 0.72, tailAngle + 0.25, tip, false);
+      ctx.stroke();
+    }
+
     // Main crescent arc
-    ctx.globalAlpha = 0.85 * (1 - prog * 0.35);
+    ctx.globalAlpha = 0.88 * (1 - prog * 0.32);
     ctx.strokeStyle = b.color;
-    ctx.lineWidth = 3.6;
+    ctx.lineWidth = step === 3 ? 4.8 : 3.5;
     ctx.beginPath();
-    ctx.arc(0, 0, b.reach * 0.98, Math.max(a0, tip - 0.85), tip);
+    ctx.arc(0, 0, b.reach * 0.98, tailAngle, tip, anticlockwise);
     ctx.stroke();
+
     // Hot white razor edge
-    ctx.globalAlpha = 0.95;
+    const edgeTail = anticlockwise ? Math.min(a0, tip + 0.45) : Math.max(a0, tip - 0.48);
+    ctx.globalAlpha = 0.96;
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = step === 3 ? 2.2 : 1.6;
     ctx.beginPath();
-    ctx.arc(0, 0, b.reach, Math.max(a0, tip - 0.4), tip);
+    ctx.arc(0, 0, b.reach, edgeTail, tip, anticlockwise);
     ctx.stroke();
     ctx.restore();
   }
 
-  function draw(ctx, alpha = 1) {
+  function findGroundBelow(x, y, solids) {
+    let best = null;
+    for (const s of solids ?? []) {
+      if (s.wall) continue;
+      if (x >= s.x - 2 && x <= s.x + s.w + 2 && s.y >= y) {
+        if (best === null || s.y < best) best = s.y;
+      }
+    }
+    return best;
+  }
+
+  function draw(ctx, alpha = 1, solids = null) {
     ctx.save();
     for (const b of list) {
       if (b.kind === 'slash') { drawSlash(ctx, b); continue; }
       const x = b.prevX + (b.x - b.prevX) * alpha;
       const y = b.prevY + (b.y - b.prevY) * alpha;
+
+      // Ground drop-zone danger reticle beneath falling hostile bombs
+      if (b.bomb && b.hostile && solids) {
+        const gy = findGroundBelow(x + b.w / 2, y + b.h, solids);
+        if (gy !== null && gy - y < 190) {
+          const near = Math.max(0.25, 1 - (gy - y) / 190);
+          ctx.save();
+          ctx.globalAlpha = 0.35 + near * 0.45;
+          ctx.strokeStyle = near > 0.72 ? '#ff5d6c' : '#ffd23f';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.ellipse(x + b.w / 2, gy + 0.5, 12 + (1 - near) * 10, 2.8, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
 
       // Homing lock reticle on locked target
       if (b.seek && b.lockTarget && b.lockTarget.hp > 0) {
