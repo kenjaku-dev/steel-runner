@@ -278,9 +278,15 @@ const ScreenMenu = (() => {
 
     drawScene(ctx, t);
 
+    if (showLevels) {
+      drawLevelModal(ctx);
+      Fx.draw();
+      return;
+    }
+
     // Subtle hero silhouette left side when wide view is clear
     const hero = typeof Assets !== 'undefined' ? Assets.get('player') : null;
-    if (hero && !showLevels) {
+    if (hero) {
       ctx.save();
       ctx.globalAlpha = 0.88;
       Render.sprite(hero, 78, 214 + Math.sin(t * 2.2) * 2.5, 62, 89.4, {
@@ -308,8 +314,8 @@ const ScreenMenu = (() => {
     items.forEach((it, i) => {
       const r = itemRect(i);
       UI.button(r, it.label, {
-        active: i === sel && !showLevels,
-        hovered: !showLevels && UI.hit(r),
+        active: i === sel,
+        hovered: UI.hit(r),
         accent: it.accent,
         size: 8.2,
       });
@@ -320,7 +326,6 @@ const ScreenMenu = (() => {
     });
     UI.hintBar('UP/DOWN OR MOUSE   ENTER SELECT   L LEVELS');
 
-    if (showLevels) drawLevelModal(ctx);
     Fx.draw();
   }
 

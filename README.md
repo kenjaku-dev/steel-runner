@@ -1,4 +1,4 @@
-# STEEL RUNNER — 16-bit 2D Platformer (vanilla HTML5 + JS)
+# STEEL RUNNER — HD 2D Action Platformer (vanilla HTML5 + JS)
 
 No build tools, no dependencies. Open `index.html` in a browser and play.
 (Optionally serve locally: `python3 -m http.server` then visit `http://localhost:8000`.)
@@ -13,7 +13,9 @@ No build tools, no dependencies. Open `index.html` in a browser and play.
 | Back | Escape |
 | Jump / double jump | Space, ArrowUp or W — tap again mid-air |
 | Fire | X or F (hold = autofire) |
-| Switch weapon | 1–6 or Q / E to cycle |
+| Switch weapon | 1–6, Q / E, mouse wheel, or click `#weaponbar` |
+| Level select | L (from main menu) or click `LEVEL SELECT` |
+| Mouse UI | Hover and click buttons/cards/sliders across all menus |
 | Game over | Enter = retry from checkpoint, Esc = menu |
 
 ## Pages (open any of them — no server needed)
@@ -107,6 +109,14 @@ tests/
 12. [x] Audio overhaul: one composed song per level + DOM weapon strip
 13. [x] Worlds 6–10: five themed levels + songs, 3 new enemies (hopper / bomber / charger), boss 2 (VOLT WRAITH), health pickups, CONTINUE in the menu
 14. [x] v0.8: `weapons/` folder (one file per weapon) + GRENADE + SEEKER homing missile; boss 1 rebalanced to be beatable
+15. [x] v0.9: **HD Overhaul** — DPR-aware `1280×720` (`480×270` logical) rendering, 38 Nano Banana HD assets (`assets/`), interpolation + hitstop + corner correction + apex hang + physics scarf + trauma lookahead camera + AABB blast fix, frosted Glass UI + Level Select (1–10, `?from=select`) + dynamic HUD + clickable `#weaponbar`, and upgraded key-free WebAudio with drop-in music manifest
+
+## v0.9.0 HD Overhaul
+- **HD Rendering (`systems/render.js`, `config/game.config.js`):** Renders at crisp `1280×720` (up to `1920×1080` DPR-aware) with high-quality smoothing while preserving exact `480×270` logical coordinates across all 10 levels and smoke tests.
+- **Nano Banana HD Assets (`assets/`, `systems/assets.js`):** 11 panoramic backdrops (`assets/maps/bg_*.jpg`), 10 seamless tile textures (`assets/maps/tile_*.jpg`), 9 transparent sprites incl. unarmed `player.png` + 6 enemies + 2 bosses (`assets/sprites/*.png`), `key.png`/`heart.png` (`assets/props/`), and 6 right-facing weapons (`assets/weapons/*.png`) overlaid directly on the player's hand — total size `1.9 MB`, 100% `file://`-safe with procedural fallbacks.
+- **Butter-Smooth Feel & Fixes:** Fixed-timestep `alpha` render interpolation (`main.js`), `hitstop` with preserved edge input & immediate state transitions (`Fx`), ceiling corner correction & jump apex hang-time & 6-node physics scarf (`entities/player.js`), exponential lookahead camera with vertical deadzone & `trauma²` shake (`systems/camera.js`), closest-point-on-AABB grenade blast fix (`entities/bullets.js`), capped/culled additive particle pool (`systems/particles.js`), floating damage numbers, and cached optional CRT scanlines (off by default).
+- **Game UI & Controls (`systems/ui.js`, `systems/hud.js`, `screens/*.js`):** Frosted dark-steel panels with full mouse + keyboard parity, **Level Select (1–10)** using `?from=select` so previewing never overwrites `CONTINUE`, dynamic `1-6` controls hint, level progress rail, delayed HP/boss damage trails, clickable `#weaponbar` with live cooldown bar, and Settings rows `CRT OVERLAY` & `DAMAGE NUMBERS`.
+- **Key-Free Audio & Custom Music Drop-In (`systems/sound.js`, `assets/music/README.md`):** Upgraded WebAudio with warm lowpass filtering, atmospheric delay send, sustained chord pads, pitch jitter on SFX, live `Sound.setVolume()`, and new `swap`/`land`/`phaseShift` cues. See [assets/music/README.md](assets/music/README.md) to drop in your own generated tracks later via `Sound.EXTERNAL_TRACKS`.
 
 ## Balance (v1.1 — "beatable" patch)
 - Player: normal HP 5→6, hard 3→4; hit grace 1.0s→1.2s; softer knockback (no more pit launches)
