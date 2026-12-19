@@ -309,8 +309,8 @@ const Bullets = (() => {
     const eased = 1 - Math.pow(1 - prog, 2.2);
     const step = b.comboStep || 1;
     // Step 1: downward slash, Step 2: upward reverse cross-slash, Step 3: heavy gold-cyan finisher
-    const a0 = step === 2 ? 0.95 : (step === 3 ? -1.85 : -1.4);
-    const a1 = step === 2 ? -1.35 : (step === 3 ? 1.35 : 0.92);
+    const a0 = step === 2 ? 0.95 : (step === 3 ? (b.aimUp ? -1.42 : -1.85) : -1.4);
+    const a1 = step === 2 ? -1.35 : (step === 3 ? (b.aimUp ? 1.42 : 1.35) : 0.92);
     const tip = a0 + (a1 - a0) * eased;
     const anticlockwise = step === 2;
     const tailAngle = anticlockwise ? Math.min(a0, tip + 1.1) : Math.max(a0, tip - (step === 3 ? 1.6 : 1.05));
