@@ -800,4 +800,22 @@ assert.strictEqual(typeof Input.consumeClick, 'function', 'Input.consumeClick mi
 assert.strictEqual(Input.pointer.x, 0, 'Input.pointer.x default must be 0');
 assert.strictEqual(Input.wheel, 0, 'Input.wheel default must be 0');
 
+// phase 1 task 1.3: fixed-timestep interpolation alpha + hitstop edge preservation
+let seenAlpha;
+const origGameDraw = ScreenGame.draw;
+ScreenGame.draw = (a) => { seenAlpha = a; return origGameDraw(a); };
+Game.switchTo('game');
+pump(2);
+ScreenGame.draw = origGameDraw;
+assert.strictEqual(typeof seenAlpha, 'number', 'draw(alpha) must receive a number');
+assert.ok(seenAlpha >= 0 && seenAlpha <= 1, 'alpha must be in [0,1], got ' + seenAlpha);
+
+const origHitstopActive = Fx.hitstopActive;
+Fx.hitstopActive = () => true;
+press('z'); pump(1);
+assert.strictEqual(Input.justPressed('z'), true, 'gameplay edge must survive hitstop tick');
+release('z');
+Fx.hitstopActive = origHitstopActive;
+Input.endFrame();
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

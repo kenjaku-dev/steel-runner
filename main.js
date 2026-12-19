@@ -1,6 +1,7 @@
 /* =============================================================
- * main.js — boot, screen state machine, fixed-timestep 60FPS loop.
- * Every screen implements: { enter(), update(dt), draw() }
+ * main.js — boot, screen state machine, fixed-timestep 60Hz loop
+ * with render interpolation (alpha) and hitstop-safe edge input.
+ * Every screen implements: { enter(), update(dt), draw(alpha?) }
  * ============================================================= */
 function boot() {
   const canvas = document.getElementById('game');
@@ -26,8 +27,7 @@ function boot() {
   current.enter();
 
   // Public API screens use to move between states.
-  // skipEnter = true resumes the screen exactly as it was
-  // (used by pause RESUME and game-over RETRY)
+  // skipEnter = true resumes the screen exactly as it was.
   window.Game = {
     switchTo(name, skipEnter) {
       if (!screens[name]) return;
@@ -39,24 +39,37 @@ function boot() {
   // FPS counter (toggle: Settings -> SHOW FPS)
   let fpsFrames = 0, fpsTime = 0, fps = 60;
 
-  // Fixed timestep: update always at 1/60, render every animation frame
   const STEP = CONFIG.LOOP.step;
   const MAX_DT = CONFIG.LOOP.maxFrameTime;
   let acc = 0;
   let last = performance.now();
 
+  const isGameFrozen = () =>
+    current === screens.game &&
+    typeof window.Fx !== 'undefined' &&
+    typeof Fx.hitstopActive === 'function' &&
+    Fx.hitstopActive();
+
   function frame(now) {
     let dt = (now - last) / 1000;
     last = now;
-    if (dt > MAX_DT) dt = MAX_DT; // tab was hidden / debugger pause
+    if (dt < 0) dt = 0;
+    if (dt > MAX_DT) dt = MAX_DT;
 
     acc += dt;
     while (acc >= STEP) {
+      // Sample freeze state BEFORE update so inputs consumed by the tick
+      // that triggers hitstop clear cleanly, while inputs pressed during
+      // an active freeze wait for the first unfrozen tick.
+      const wasFrozen = isGameFrozen();
       current.update(STEP);
-      Input.endFrame(); // edge-detected keys live for one tick only
+      if (!wasFrozen) Input.endFrame();
       acc -= STEP;
     }
-    current.draw();
+
+    const alpha = Math.max(0, Math.min(1, acc / STEP));
+    Render.beginFrame();
+    current.draw(alpha);
 
     fpsTime += dt;
     fpsFrames++;
@@ -66,10 +79,18 @@ function boot() {
       fpsTime = 0;
     }
     if (Settings.data.showFps) {
-      Render.text(fps + ' FPS', Render.w - 8, 8, {
-        size: CONFIG.UI.sizeSmall,
+      const label = fps + ' FPS';
+      Render.roundBox(Render.w - 46, 5, 40, 12, 4, {
+        fill: 'rgba(10, 14, 26, 0.78)',
+        border: 'rgba(92, 224, 133, 0.35)',
+        borderW: 0.6,
+      });
+      Render.text(label, Render.w - 26, 11, {
+        size: 6.5,
+        mono: true,
         color: CONFIG.COLORS.success,
-        align: 'right',
+        align: 'center',
+        baseline: 'middle',
       });
     }
 
@@ -79,11 +100,9 @@ function boot() {
   requestAnimationFrame(frame);
 }
 
-// Defer boot until the whole page has parsed: document.write'd scripts
-// (main.js included) run BEFORE the page's inline level-data block,
-// so waiting for DOMContentLoaded guarantees the data is registered.
+// Defer boot until the whole page has parsed so inline level data runs first.
 if (document.readyState === 'loading') {
   window.addEventListener('DOMContentLoaded', boot);
 } else {
-  boot(); // tests / non-parsed contexts boot immediately
+  boot();
 }
