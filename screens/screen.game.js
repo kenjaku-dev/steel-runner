@@ -66,6 +66,7 @@ const ScreenGame = (() => {
     Fx.toast('LEVEL ' + (levelIndex + 1), level.name, isBoss ? CONFIG.COLORS.danger : CONFIG.COLORS.primary, 1.8);
 
     HUD.showWeaponBar(true);
+    if (Sound.setIntensity) Sound.setIntensity(1);
     Sound.startMusic(level.theme);
 
     world = {

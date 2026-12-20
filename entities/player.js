@@ -384,11 +384,11 @@ const Player = (() => {
         const up = Input.up();
         this.aimUp = up;
         this.lastAimUp = up;
-        Sound.play(wKey);
 
         if (def.melee) {
           const combo = def.combo || [{ dmg: def.dmg, reach: def.reach, fireRate: def.fireRate, ttl: 0.14, lunge: 50, color: def.color }];
           const nextStep = this.comboT > 0 ? ((this.comboStep % combo.length) + 1) : 1;
+          Sound.play(wKey, { combo: nextStep });
           const stepDef = combo[nextStep - 1];
           this.comboStep = nextStep;
           this.comboT = nextStep === combo.length ? 0.35 : (def.comboWindow ?? 0.62);
@@ -408,6 +408,7 @@ const Player = (() => {
         }
 
         this.cooldown = def.fireRate;
+        Sound.play(wKey);
         this.recoilKind = wKey;
         this.recoilT = wKey === 'shotgun' ? 0.18 : (wKey === 'grenade' ? 0.20 : (wKey === 'laser' ? 0.16 : 0.10));
         const mx = up ? this.x + this.w / 2 - def.h / 2 : (this.facing > 0 ? this.x + this.w + 3 : this.x - 3);

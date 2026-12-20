@@ -88,6 +88,7 @@ const Boss = (() => {
         if (nextPhase !== this.phase) {
           this.phase = nextPhase;
           this.lastPhase = nextPhase;
+          if (typeof Sound !== 'undefined' && Sound.setIntensity) Sound.setIntensity(nextPhase);
           if (this.def && this.def.onPhaseShift) this.def.onPhaseShift(this);
           announcePhase(this);
         }
@@ -102,6 +103,7 @@ const Boss = (() => {
     b.hpTrail = b.maxHp;
     b.phase = 1;
     b.lastPhase = 1;
+    if (typeof Sound !== 'undefined' && Sound.setIntensity) Sound.setIntensity(1);
     b.state = b.def ? b.def.initialState : 'walk';
     b.stateT = 0;
     b.dyingT = 0;

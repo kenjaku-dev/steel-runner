@@ -1318,4 +1318,50 @@ assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRa
   assert.strictEqual(Bullets.count(), 0, 'player death mid-update must cleanly leave 0 bullets without throwing');
 }
 
+/* ---------- Tone.js modular audio engine & 10 A/B tracks ---------- */
+{
+  // Local Tone.js vendor bundle + license must exist offline
+  assert.ok(fs.existsSync(`${DIR}/vendor/Tone.js`), 'vendor/Tone.js missing');
+  assert.ok(fs.statSync(`${DIR}/vendor/Tone.js`).size > 100000, 'vendor/Tone.js looks truncated');
+  assert.ok(files.includes('vendor/Tone.js'), 'boot.js must load vendor/Tone.js');
+  assert.ok(files.includes('audio/tracks.js'), 'boot.js must load audio/tracks.js');
+
+  // All 10 themed tracks must ship with A/B 8-bar structure (128 steps) and rich palettes
+  assert.strictEqual(typeof globalThis.AUDIO_TRACKS, 'object', 'AUDIO_TRACKS missing');
+  const expectedThemes = ['grass', 'desert', 'mine', 'factory', 'boss', 'jungle', 'ice', 'sky', 'volcano', 'core'];
+  assert.strictEqual(typeof Sound.tracks, 'function', 'Sound.tracks() missing');
+  assert.strictEqual(typeof Sound.setIntensity, 'function', 'Sound.setIntensity() missing');
+  assert.strictEqual(typeof Sound.engineName, 'function', 'Sound.engineName() missing');
+  for (const k of expectedThemes) {
+    assert.ok(Sound.tracks().includes(k), 'missing track key: ' + k);
+    const tr = AUDIO_TRACKS[k];
+    assert.ok(tr && tr.bpm >= 80 && tr.bpm <= 190, k + ' invalid bpm');
+    assert.ok(tr.palette && tr.palette.lead && tr.palette.bass && tr.palette.pad && tr.palette.arp, k + ' missing synth palette');
+    assert.ok(Array.isArray(tr.sections) && tr.sections.length === 2, k + ' must have A & B sections');
+    for (const sec of tr.sections) {
+      assert.strictEqual(sec.lead.length, 64, k + ' section lead must be 64 steps (4 bars)');
+      assert.strictEqual(sec.bass.length, 64, k + ' section bass must be 64 steps (4 bars)');
+      assert.strictEqual(sec.chords.length, 4, k + ' section chords must have 4 bar voicings');
+      assert.strictEqual(sec.drums.join('').length, 64, k + ' section drums must be 64 steps');
+    }
+  }
+
+  // Dynamic intensity & combo-pitched SFX must work safely with or without AudioContext
+  Sound.setIntensity(1); Sound.setIntensity(2); Sound.setIntensity(3); Sound.setIntensity(1);
+  Sound.play('sword', { combo: 1 });
+  Sound.play('sword', { combo: 2 });
+  Sound.play('sword', { combo: 3 });
+  assert.deepStrictEqual(Sound.EXTERNAL_TRACKS, {}, 'EXTERNAL_TRACKS must remain empty');
+
+  // Boss phase transition updates Sound intensity cleanly
+  const iw = { w: 960, h: 270, solids: [{ x: 0, y: 246, w: 960, h: 24 }], enemies: [], player: Player.create(120, 230) };
+  iw.boss = Boss.create({ x: 600, y: 202 }, 1);
+  assert.strictEqual(typeof Sound.intensity, 'function', 'Sound.intensity() getter missing');
+  iw.boss.hurt(16); // phase 2
+  assert.strictEqual(Sound.intensity(), 2, 'boss phase 2 must raise Sound intensity to 2');
+  iw.boss.hurt(15); // phase 3
+  assert.strictEqual(Sound.intensity(), 3, 'boss phase 3 must raise Sound intensity to 3');
+  Sound.setIntensity(1);
+}
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');
