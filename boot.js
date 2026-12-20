@@ -64,7 +64,7 @@
     'weapons/laser.js', 'weapons/sword.js', 'weapons/grenade.js',
     'weapons/seeker.js', 'weapons/registry.js', 'systems/ui.js', 'systems/hud.js',
     'systems/particles.js', 'vendor/Tone.js', 'audio/tracks.js', 'systems/sound.js',
-    'entities/bullets.js', 'entities/enemies.js',
+    'systems/hazards.js', 'entities/bullets.js', 'entities/enemies.js',
     'entities/player.js',
     'bosses/defs.js', 'bosses/guardian.js', 'bosses/wraith.js',
     'entities/boss.js',

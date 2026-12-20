@@ -190,6 +190,7 @@ const Player = (() => {
       dashCd: 0,        // cooldown until next dash
       dashDir: 1,       // locked dash direction
       airDashReady: true,
+      springT: 0,       // spring launch grace (prevents jump-cut clamp)
       spinT: 0,         // double-jump 360° flip remaining
       turnT: 0,         // snappy facing-flip squash timer
       stepT: 0,         // running footstep dust timer
@@ -241,6 +242,7 @@ const Player = (() => {
         this.spinT = Math.max(0, this.spinT - dt);
         this.lungeT = Math.max(0, this.lungeT - dt);
         this.dashCd = Math.max(0, this.dashCd - dt);
+        this.springT = Math.max(0, this.springT - dt);
         this.stepT = Math.max(0, this.stepT - dt);
         this.ghostT = Math.max(0, this.ghostT - dt);
         this.aimUp = Input.up();
@@ -298,25 +300,29 @@ const Player = (() => {
           return;
         }
 
+        const gMod = (typeof Hazards !== 'undefined' && Hazards.groundMod)
+          ? Hazards.groundMod(this)
+          : { frictionScale: 1, accelScale: 1, pushVx: 0 };
         if (runDir !== 0) {
           if (runDir !== this.facing) {
             this.turnT = 0.085;
             this.facing = runDir;
           }
           const reversing = this.grounded && Math.sign(this.vx) !== 0 && Math.sign(this.vx) !== runDir;
-          const baseAccel = this.grounded ? P.accel : (P.airAccel ?? P.accel * 0.85);
+          const baseAccel = this.grounded ? P.accel * gMod.accelScale : (P.airAccel ?? P.accel * 0.85);
           this.vx += runDir * baseAccel * (reversing ? F.turnAccelMult : 1) * dt;
           if (reversing && Math.abs(this.vx) > 45 && this.turnDustT <= 0) {
             Particles.puff(this.x + this.w / 2, this.y + this.h);
             this.turnDustT = 0.14;
           }
         } else {
-          const f = P.friction * dt;
+          const f = P.friction * gMod.frictionScale * dt;
           this.vx = Math.abs(this.vx) <= f ? 0 : this.vx - Math.sign(this.vx) * f;
         }
         const maxVx = this.lungeT > 0 ? Math.max(P.speed, 165) : P.speed;
         if (this.vx > maxVx) this.vx = maxVx;
         if (this.vx < -maxVx) this.vx = -maxVx;
+        if (gMod.pushVx) this.x = Math.max(0, Math.min(this.x + gMod.pushVx * dt, (world.w || 9999) - this.w));
 
         // Frame-synced run cycle (run1 -> run2 -> run3 -> run2) + contact dust
         if (this.grounded && Math.abs(this.vx) > 8) {
@@ -372,9 +378,9 @@ const Player = (() => {
           }
         }
 
-        // variable jump height + apex hang-time
+        // variable jump height + apex hang-time (never cut spring-pad launches)
         const jumpHeld = upJump ? Input.down(' ', 'ArrowUp', 'w') : Input.down(' ');
-        if (!jumpHeld && this.vy < -P.jumpCut) this.vy = -P.jumpCut;
+        if (!jumpHeld && this.springT <= 0 && this.vy < -P.jumpCut) this.vy = -P.jumpCut;
         const gravScale = (!this.grounded && jumpHeld && Math.abs(this.vy) < F.apexVy)
           ? F.apexGravScale : 1;
         this.vy = Math.min(this.vy + P.gravity * gravScale * dt, P.maxFall);

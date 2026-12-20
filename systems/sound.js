@@ -746,6 +746,19 @@ const Sound = (() => {
         e.sfxLow.triggerAttackRelease(130, 0.22, safeT('sfxLow', now), 0.58);
         break;
       }
+      case 'spring': {
+        const lt = safeT('sfxLead', now);
+        e.sfxLead.triggerAttackRelease(240, 0.22, lt, 0.52);
+        e.sfxLead.frequency.exponentialRampToValueAtTime(980, lt + 0.18);
+        e.sfxFm.triggerAttackRelease(784, 0.16, now + 0.03, 0.34);
+        break;
+      }
+      case 'crumble': {
+        e.sfxNoiseFilter.frequency.setValueAtTime(900, now);
+        e.sfxNoise.triggerAttackRelease(0.16, safeT('sfxNoise', now), 0.58);
+        e.sfxLow.triggerAttackRelease(95, 0.14, safeT('sfxLow', now), 0.54);
+        break;
+      }
     }
   }
 

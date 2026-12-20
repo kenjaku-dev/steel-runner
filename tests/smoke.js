@@ -1534,4 +1534,74 @@ assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRa
   Records.reset();
 }
 
+/* ---------- v1.1 Sprint 2: Signature Biome Hazards (systems/hazards.js) ---------- */
+{
+  assert.ok(files.includes('systems/hazards.js'), 'boot.js must load systems/hazards.js');
+  assert.strictEqual(typeof globalThis.Hazards, 'object', 'Hazards module missing');
+  Sound.play('spring'); Sound.play('crumble');
+
+  const baseSolids = [{ x: 0, y: 246, w: 900, h: 24 }];
+  const hp = Player.create(120, 184);
+  const hw = { w: 900, h: 270, solids: baseSolids, enemies: [], player: hp };
+
+  // 1. Crumbling sandstone platform: solid -> shakes when stood on -> gone -> respawns
+  Hazards.init([{ type: 'crumble', x: 110, y: 200, w: 48, h: 10 }]);
+  assert.strictEqual(Hazards.activeSolids().length, 1, 'crumble must start solid');
+  hp.x = 120; hp.y = 184; hp.grounded = true;
+  Hazards.update(0.05, hw);
+  assert.strictEqual(Hazards.list()[0].state, 'shake', 'standing on crumble must start shake');
+  for (let i = 0; i < 35; i++) Hazards.update(1 / 60, hw);
+  assert.strictEqual(Hazards.list()[0].state, 'gone', 'crumble did not drop after shake');
+  assert.strictEqual(Hazards.activeSolids().length, 0, 'gone crumble must not be solid');
+
+  // 2. Moving rail platform: oscillates & carries grounded player
+  Hazards.init([{ type: 'mover', x: 200, y: 180, w: 56, h: 10, dx: 60, dy: 0, speed: 2.0 }]);
+  hp.x = 216; hp.y = 164; hp.grounded = true;
+  const px0 = hp.x;
+  Hazards.update(0.1, hw);
+  assert.ok(hp.x > px0 + 1, 'mover did not carry grounded player');
+
+  // 3. Conveyor belt & Ice zone ground modifiers
+  Hazards.init([
+    { type: 'conveyor', x: 300, y: 200, w: 80, h: 10, push: 48 },
+    { type: 'ice', x: 420, y: 246, w: 120, h: 10 },
+  ]);
+  hp.x = 320; hp.y = 184; hp.grounded = true;
+  assert.strictEqual(Hazards.groundMod(hp).pushVx, 48, 'conveyor must provide pushVx');
+  hp.x = 450; hp.y = 230; hp.grounded = true;
+  assert.ok(Hazards.groundMod(hp).frictionScale < 0.3, 'ice zone must reduce ground friction');
+
+  // 4. Jungle spore bounce pad launches player sharply upward (even without holding Space!)
+  Hazards.init([{ type: 'spring', x: 150, y: 238, w: 22, h: 8 }]);
+  hp.x = 154; hp.y = 228; hp.vy = 20; hp.grounded = false;
+  Hazards.update(1 / 60, hw);
+  assert.ok(hp.vy < -300, 'spring bounce pad did not launch player upward, vy=' + hp.vy);
+  let minSpringY = hp.y;
+  for (let i = 0; i < 24; i++) {
+    hp.update(1 / 60, hw);
+    if (hp.y < minSpringY) minSpringY = hp.y;
+  }
+  assert.ok(228 - minSpringY >= 70, 'spring launch was cut short by jumpCut! rise=' + (228 - minSpringY));
+
+  // 5. Sky updraft wind column lifts player upward
+  Hazards.init([{ type: 'updraft', x: 240, y: 120, w: 36, h: 126 }]);
+  hp.x = 250; hp.y = 190; hp.vy = 20; hp.grounded = false;
+  for (let i = 0; i < 12; i++) Hazards.update(1 / 60, hw);
+  assert.ok(hp.vy < -40, 'updraft did not lift player upward, vy=' + hp.vy);
+
+  // 6. Laser gate & Magma geyser hurt player only when active
+  Hazards.init([{ type: 'laserGate', x: 360, y: 160, h: 86, phase: 2.3 }]);
+  hp.x = 356; hp.y = 210; hp.invincibleT = 0; hp.hp = hp.maxHp;
+  const hpBeforeLaser = hp.hp;
+  Hazards.update(0.05, hw);
+  assert.ok(hp.hp < hpBeforeLaser, 'active laserGate did not hurt player');
+
+  // 7. All 7 biome exploration levels (L2,3,4,6,7,8,9) declare hazards
+  for (const n of [2, 3, 4, 6, 7, 8, 9]) {
+    const lh = fs.readFileSync(`${DIR}/levels/level${n}.html`, 'utf8');
+    assert.ok(lh.includes('hazards:'), `levels/level${n}.html missing biome hazards`);
+  }
+  Hazards.clear();
+}
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

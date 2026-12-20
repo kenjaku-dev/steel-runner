@@ -79,13 +79,17 @@ const ScreenGame = (() => {
     if (Sound.setIntensity) Sound.setIntensity(1);
     Sound.startMusic(level.theme);
 
+    const baseSolids = [
+      { x: -8, y: 0, w: 8, h: level.h, wall: true },
+      { x: level.w, y: 0, w: 8, h: level.h, wall: true },
+      ...level.platforms,
+    ];
+    if (typeof Hazards !== 'undefined' && Hazards.init) Hazards.init(level.hazards ?? []);
+
     world = {
       w: level.w, h: level.h,
-      solids: [
-        { x: -8, y: 0, w: 8, h: level.h, wall: true },
-        { x: level.w, y: 0, w: 8, h: level.h, wall: true },
-        ...level.platforms,
-      ],
+      baseSolids,
+      solids: baseSolids.concat(typeof Hazards !== 'undefined' ? Hazards.activeSolids() : []),
       enemies: Enemies.spawnAll(level.enemies, levelIndex),
       player,
     };
@@ -231,6 +235,10 @@ const ScreenGame = (() => {
     }
     runTime += dt;
 
+    if (typeof Hazards !== 'undefined' && Hazards.update) {
+      Hazards.update(dt, world);
+      world.solids = world.baseSolids.concat(Hazards.activeSolids());
+    }
     player.update(dt, world);
     Enemies.update(dt, world);
     Boss.update(dt, world);
@@ -412,11 +420,12 @@ const ScreenGame = (() => {
 
     // Painted HD platforms & ground (frustum culled)
     const tilePat = typeof Assets !== 'undefined' ? Assets.pattern('tile_' + level.theme, ctx) : null;
-    for (const s of world.solids) {
+    for (const s of world.baseSolids ?? world.solids) {
       if (s.wall) continue;
       if (s.x + s.w < camX - 24 || s.x > camX + Render.w + 24) continue;
       drawPlatform(ctx, s, T, tilePat);
     }
+    if (typeof Hazards !== 'undefined' && Hazards.draw) Hazards.draw(ctx, alpha);
 
     // Checkpoints
     for (const cp of level.checkpoints ?? []) {
