@@ -38,6 +38,9 @@ const CONFIG = {
     jumpCut: 80,        // releasing jump early caps rise (variable jump)
     coyoteTime: 0.08,   // grace period to jump after leaving a ledge
     jumpBuffer: 0.10,   // pressing jump slightly before landing still jumps
+    dashSpeed: 265,     // burst horizontal dash speed px/s
+    dashDur: 0.16,      // dash duration + i-frame dodge window (s)
+    dashCd: 0.72,       // cooldown between dashes (s)
   },
 
   // Kinesthetic polish & FX limits

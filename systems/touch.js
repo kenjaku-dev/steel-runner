@@ -62,6 +62,7 @@ const Touch = (() => {
       '<div class="tgroup">' +
         '<button type="button" class="tbtn tbtn-sm" data-k="Escape" aria-label="Pause">❚❚</button>' +
         '<button type="button" class="tbtn tbtn-sm" data-k="e" aria-label="Swap">⇄</button>' +
+        '<button type="button" class="tbtn tbtn-jump" data-k="Shift" aria-label="Dash">DSH</button>' +
         '<button type="button" class="tbtn tbtn-jump" data-k=" " aria-label="Jump">JUMP</button>' +
         '<button type="button" class="tbtn tbtn-fire" data-k="x" aria-label="Fire">FIRE</button>' +
       '</div>';

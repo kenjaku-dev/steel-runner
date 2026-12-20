@@ -98,8 +98,11 @@ const ScreenPause = (() => {
     });
 
     if (g.level && g.player) {
-      UI.statRow(cx - 80, 80, 160, 'STAGE', 'L' + ((g.levelIndex ?? 0) + 1) + ' · ' + g.level.name, C.text);
-      UI.statRow(cx - 80, 91, 160, 'HEALTH / PROGRESS', Math.ceil(g.player.hp) + '/' + g.player.maxHp + '  ·  ' + progPct + '%', C.secondary);
+      const tStr = typeof Records !== 'undefined' ? Records.formatTime(g.runTime || 0) : '';
+      const coreStr = (g.coresTotal > 0) ? ('  ·  ◆' + (g.coresCollected || 0) + '/' + g.coresTotal) : '';
+      UI.statRow(cx - 80, 77, 160, 'STAGE', 'L' + ((g.levelIndex ?? 0) + 1) + ' · ' + g.level.name, C.text);
+      UI.statRow(cx - 80, 87, 160, 'HEALTH / PROGRESS', Math.ceil(g.player.hp) + '/' + g.player.maxHp + '  ·  ' + progPct + '%', C.secondary);
+      UI.statRow(cx - 80, 97, 160, 'TIME' + (g.coresTotal > 0 ? ' / CORES' : ''), tStr + coreStr, C.primary);
     }
 
     items.forEach((it, i) => {

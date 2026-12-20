@@ -9,6 +9,10 @@ const ScreenGame = (() => {
   let hasKey = false, victory = false, introT = 0;
   let activated;
   let collected;
+  let coresSet;
+  let runTime = 0;
+  let tookDamage = false;
+  let lastRank = null;
   let kills = 0, streak = 0;
   let drops = [];
 
@@ -23,6 +27,7 @@ const ScreenGame = (() => {
 
   function onPlayerHurt() {
     streak = 0;
+    tookDamage = true;
   }
 
   function fromLevelSelect() {
@@ -41,6 +46,10 @@ const ScreenGame = (() => {
     introT = 1.6;
     activated = new Set();
     collected = new Set();
+    coresSet = new Set();
+    runTime = 0;
+    tookDamage = false;
+    lastRank = null;
     kills = 0;
     streak = 0;
     drops = [];
@@ -93,6 +102,10 @@ const ScreenGame = (() => {
       get hasKey() { return hasKey; },
       get victory() { return victory; },
       get collectedCount() { return collected.size; },
+      get coresCollected() { return coresSet ? coresSet.size : 0; },
+      get coresTotal() { return (level && level.cores) ? level.cores.length : 0; },
+      get runTime() { return runTime; },
+      get lastRank() { return lastRank; },
     };
   }
 
@@ -114,16 +127,33 @@ const ScreenGame = (() => {
     }
 
     if (!doorLocked() && Physics.overlap(player, doorRect())) {
+      const saveRun = () => {
+        if (typeof Records !== 'undefined' && Records.save) {
+          const res = Records.save(levelIndex + 1, {
+            time: runTime,
+            deaths: player.deaths,
+            cores: coresSet.size,
+            maxCores: (level.cores || []).length,
+            parTime: level.parTime || 45,
+            hitless: !tookDamage && player.deaths === 0,
+          });
+          lastRank = res.rank;
+        }
+      };
       if (LevelLoader.next()) {
+        saveRun();
         Sound.play('door');
         enter();
       } else if (LevelLoader.isBoss(levelIndex)) {
+        saveRun();
         victory = true;
         LevelLoader.saveProgress(levelIndex + 2);
         Sound.stopMusic();
         Sound.play('victory');
+        Sound.play('rank');
         Fx.flash(0.6);
       } else {
+        saveRun();
         Sound.play('door');
         Fx.flash(0.35);
         location.href = 'level' + (levelIndex + 2) + '.html';
@@ -199,6 +229,7 @@ const ScreenGame = (() => {
       introT -= dt;
       if (Input.confirm()) introT = 0;
     }
+    runTime += dt;
 
     player.update(dt, world);
     Enemies.update(dt, world);
@@ -231,6 +262,24 @@ const ScreenGame = (() => {
       Particles.ring(level.key.x + 4, level.key.y + 4, 3, 22, 0.32, CONFIG.COLORS.primary, 1.6);
       Fx.toast('KEY ACQUIRED', 'EXIT DOOR UNLOCKED', CONFIG.COLORS.primary, 1.4);
       Sound.play('pickup');
+    }
+
+    // Data Core collectibles (3 hidden diamonds per exploration level)
+    for (const c of level.cores ?? []) {
+      if (coresSet.has(c)) continue;
+      if (Physics.overlap(player, { x: c.x - 2, y: c.y - 2, w: 12, h: 12 })) {
+        coresSet.add(c);
+        Bullets.flash(c.x + 4, c.y + 4, CONFIG.COLORS.secondary);
+        Particles.burst(c.x + 4, c.y + 4, 14, CONFIG.COLORS.secondary, {
+          colors: ['#8ff0f6', '#ffd23f', '#ffffff'], speed: 95, life: 0.45,
+        });
+        Particles.ring(c.x + 4, c.y + 4, 3, 24, 0.34, '#8ff0f6', 1.8);
+        Fx.dmg(c.x + 4, c.y - 2, 'CORE ' + coresSet.size + '/' + (level.cores ? level.cores.length : 3), '#8ff0f6');
+        Fx.toast('DATA CORE ' + coresSet.size + '/' + (level.cores ? level.cores.length : 3),
+          coresSet.size === (level.cores ? level.cores.length : 3) ? 'ALL CORES FOUND!' : 'SIGNAL SECURED',
+          CONFIG.COLORS.secondary, 1.3);
+        Sound.play('core');
+      }
     }
 
     // health pickups
@@ -405,6 +454,42 @@ const ScreenGame = (() => {
       }
     }
 
+    // Data Core diamonds (glowing rotating collectible crystals)
+    for (const c of level.cores ?? []) {
+      if (coresSet.has(c)) continue;
+      const bob = Math.sin(tNow * 4.2 + c.x * 0.05) * 2.4;
+      const cx = c.x + 4, cy = c.y + 4 + bob;
+      drawLightPool(ctx, cx, cy, 18, C.secondary, 0.30);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.globalCompositeOperation = 'lighter';
+      // Orbiting ring
+      ctx.strokeStyle = 'rgba(255,210,63,0.65)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 6.2, 2.4, tNow * 1.8, 0, Math.PI * 2);
+      ctx.stroke();
+      // Diamond crystal body
+      const wScale = 0.65 + 0.35 * Math.abs(Math.cos(tNow * 3.2 + c.x));
+      ctx.fillStyle = '#8ff0f6';
+      ctx.beginPath();
+      ctx.moveTo(0, -5.2);
+      ctx.lineTo(4.0 * wScale, 0);
+      ctx.lineTo(0, 5.2);
+      ctx.lineTo(-4.0 * wScale, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -2.8);
+      ctx.lineTo(1.8 * wScale, 0);
+      ctx.lineTo(0, 2.8);
+      ctx.lineTo(-1.8 * wScale, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     // Health pickups
     const hImg = typeof Assets !== 'undefined' ? Assets.get('heart') : null;
     for (const pk of level.pickups ?? []) {
@@ -508,7 +593,11 @@ const ScreenGame = (() => {
       ctx.fillRect(0, 0, Render.w, Render.h);
     }
 
-    HUD.draw({ player, world, level, levelIndex, hasKey, showHint, streak });
+    HUD.draw({
+      player, world, level, levelIndex, hasKey, showHint, streak,
+      runTime, coresCollected: coresSet ? coresSet.size : 0,
+      coresTotal: (level && level.cores) ? level.cores.length : 0,
+    });
     HUD.weaponBar(player);
     Fx.draw();
   }
@@ -521,20 +610,40 @@ const ScreenGame = (() => {
     if (victory) {
       const bs = world.boss;
       const btns = victoryButtons();
+      const rank = lastRank || 'A';
+      const rankCol = rank === 'S' ? C.primary : (rank === 'A' ? C.secondary : (rank === 'B' ? C.success : C.textDim));
+      const tStr = typeof Records !== 'undefined' ? Records.formatTime(runTime) : runTime.toFixed(1) + 's';
       Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6,8,18,0.68)' });
-      Render.roundBox(cx - 144, 70, 288, 128, 10, {
+      Render.roundBox(cx - 150, 58, 300, 148, 10, {
         fill: 'rgba(14,18,32,0.92)',
         border: C.primary,
         borderW: 1.2,
         glow: C.primary,
         blur: 16,
       });
-      Render.glowText('YOU BEAT THE ' + (bs?.short ?? 'BOSS') + '!', cx, 92, {
-        size: 16, color: C.primary, align: 'center', glow: C.primary, blur: 10,
+      Render.glowText('YOU BEAT THE ' + (bs?.short ?? 'BOSS') + '!', cx, 78, {
+        size: 15.5, color: C.primary, align: 'center', glow: C.primary, blur: 10,
       });
-      Render.text(bs?.victoryLine ?? 'THE GATE IS OPEN', cx, 124, {
-        size: 8.5, color: C.text, align: 'center', shadow: true,
+      Render.text(bs?.victoryLine ?? 'THE GATE IS OPEN', cx, 104, {
+        size: 7.8, color: C.text, align: 'center', shadow: true,
       });
+
+      // Run stats + glowing Rank Stamp
+      UI.roundBadge ? null : null;
+      Render.roundBox(cx - 122, 118, 244, 28, 6, {
+        fill: 'rgba(22,28,48,0.84)',
+        border: 'rgba(130,152,200,0.28)',
+        borderW: 0.7,
+      });
+      Render.text('TIME  ' + tStr + '   ·   DEATHS  ' + player.deaths + (!tookDamage && player.deaths === 0 ? '   ·   HITLESS!' : ''),
+        cx - 112, 132, { size: 6.4, mono: true, color: C.secondary, baseline: 'middle' });
+      Render.roundBox(cx + 88, 121, 28, 22, 5, {
+        fill: 'rgba(10,14,24,0.92)', border: rankCol, borderW: 1.2, glow: rankCol, blur: 8,
+      });
+      Render.glowText(rank, cx + 102, 132.5, {
+        size: 13, color: rankCol, align: 'center', baseline: 'middle', glow: rankCol, blur: 8, weight: '800',
+      });
+
       btns.forEach((b, i) => {
         UI.button(b.rect, b.label, {
           active: i === 0,
@@ -545,7 +654,7 @@ const ScreenGame = (() => {
       });
       Render.text(
         btns.length > 1 ? 'ENTER NEXT LEVEL   ESC MENU   OR CLICK' : 'ENTER / ESC / CLICK TO RETURN TO MENU',
-        cx, 185, { size: 5.8, mono: true, color: C.textDim, align: 'center' }
+        cx, 190, { size: 5.8, mono: true, color: C.textDim, align: 'center' }
       );
     }
   }

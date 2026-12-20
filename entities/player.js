@@ -186,6 +186,10 @@ const Player = (() => {
       comboStep: 0,     // 0 idle, 1 SLASH, 2 CROSS, 3 FINISHER
       comboT: 0,        // window left to chain next sword hit
       lungeT: 0,        // brief speed-cap lift during sword lunge
+      dashT: 0,         // active dodge-dash timer
+      dashCd: 0,        // cooldown until next dash
+      dashDir: 1,       // locked dash direction
+      airDashReady: true,
       spinT: 0,         // double-jump 360° flip remaining
       turnT: 0,         // snappy facing-flip squash timer
       stepT: 0,         // running footstep dust timer
@@ -236,9 +240,11 @@ const Player = (() => {
         this.turnT = Math.max(0, this.turnT - dt);
         this.spinT = Math.max(0, this.spinT - dt);
         this.lungeT = Math.max(0, this.lungeT - dt);
+        this.dashCd = Math.max(0, this.dashCd - dt);
         this.stepT = Math.max(0, this.stepT - dt);
         this.ghostT = Math.max(0, this.ghostT - dt);
         this.aimUp = Input.up();
+        if (this.grounded) this.airDashReady = true;
 
         if (this.comboT > 0) {
           this.comboT -= dt;
@@ -257,6 +263,41 @@ const Player = (() => {
         }
 
         const runDir = (Input.right() ? 1 : 0) - (Input.left() ? 1 : 0);
+
+        // Dash / Dodge Roll (Shift or C) with brief dodge i-frames & zero gravity
+        if (Input.justPressed('Shift', 'c') && this.dashCd <= 0 && this.dashT <= 0 && (this.grounded || this.airDashReady)) {
+          this.dashDir = runDir !== 0 ? runDir : this.facing;
+          this.facing = this.dashDir;
+          this.dashT = P.dashDur;
+          this.dashCd = P.dashCd;
+          this.invincibleT = Math.max(this.invincibleT, P.dashDur + 0.03);
+          this.vx = this.dashDir * P.dashSpeed;
+          this.vy = 0;
+          if (!this.grounded) this.airDashReady = false;
+          this.pushGhost('#8ff0f6');
+          Particles.ring(this.x + this.w / 2, this.y + this.h / 2, 3, 18, 0.22, '#8ff0f6', 1.6);
+          Particles.puff(this.x + this.w / 2, this.y + this.h, 'rgba(143,240,246,0.75)');
+          Camera.shake(1.1, 0.10);
+          Sound.play('dash');
+        }
+
+        if (this.dashT > 0) {
+          this.dashT = Math.max(0, this.dashT - dt);
+          this.vx = this.dashDir * P.dashSpeed;
+          this.vy = 0;
+          if (this.ghostT <= 0) {
+            this.ghostT = 0.028;
+            this.pushGhost('#8ff0f6');
+          }
+          Physics.moveAndCollide(this, world.solids, dt);
+          this.animT += dt;
+          updateScarf(this, dt);
+          if (this.dashT === 0) {
+            this.vx = this.dashDir * P.speed * 0.72;
+          }
+          return;
+        }
+
         if (runDir !== 0) {
           if (runDir !== this.facing) {
             this.turnT = 0.085;
@@ -478,6 +519,9 @@ const Player = (() => {
         this.comboT = 0;
         this.spinT = 0;
         this.lungeT = 0;
+        this.dashT = 0;
+        this.dashCd = 0;
+        this.airDashReady = true;
         this.ghosts.length = 0;
         this.scarf = makeScarf(cp.x + this.w / 2, cp.y + 6);
       },

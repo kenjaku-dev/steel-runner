@@ -253,14 +253,20 @@ const ScreenMenu = (() => {
       else { ctx.fillStyle = T.ground; ctx.fillRect(r.x + 2, r.y + 2, r.w - 4, 34); }
       ctx.restore();
 
-      // Number badge + Boss / Reached tags
+      const rec = typeof Records !== 'undefined' ? Records.get(c.level) : null;
+      // Number badge + Boss / Rank / Reached tags
       UI.pill(r.x + 4, r.y + 4, 19, 9.5, 'L' + c.level, {
         fill: 'rgba(8,10,18,0.82)',
         border: isSel ? C.primary : 'rgba(255,255,255,0.2)',
         color: isSel ? C.primary : C.text,
         size: 5.2,
       });
-      if (c.boss) {
+      if (rec && rec.rank) {
+        const rCol = rec.rank === 'S' ? C.primary : (rec.rank === 'A' ? C.secondary : C.success);
+        UI.pill(r.x + r.w - 17, r.y + 4, 13, 9.5, rec.rank, {
+          fill: 'rgba(10,14,24,0.92)', border: rCol, color: rCol, size: 5.2,
+        });
+      } else if (c.boss) {
         UI.pill(r.x + r.w - 27, r.y + 4, 23, 9.5, 'BOSS', {
           fill: 'rgba(80,14,24,0.9)', border: C.danger, color: C.danger, size: 4.5,
         });
@@ -268,20 +274,32 @@ const ScreenMenu = (() => {
         Render.circle(r.x + r.w - 8, r.y + 8.5, 2.5, { fill: C.success });
       }
 
-      Render.text(c.name, r.x + r.w / 2, r.y + 45, {
-        size: 5.3,
+      Render.text(c.name, r.x + r.w / 2, r.y + 44, {
+        size: 5.2,
         color: isSel ? C.primary : C.text,
         align: 'center',
         baseline: 'middle',
         weight: '700',
       });
-      Render.text(c.theme.toUpperCase(), r.x + r.w / 2, r.y + 55, {
-        size: 4.6,
-        mono: true,
-        color: reached ? C.success : C.textDim,
-        align: 'center',
-        baseline: 'middle',
-      });
+      if (rec) {
+        const tBest = Records.formatTime(rec.bestTime);
+        const dots = !c.boss ? (' ' + '◆'.repeat(rec.bestCores || 0) + '◇'.repeat(Math.max(0, 3 - (rec.bestCores || 0)))) : (rec.hitless ? ' ★' : '');
+        Render.text(tBest + dots, r.x + r.w / 2, r.y + 55, {
+          size: 4.4,
+          mono: true,
+          color: rec.rank === 'S' ? C.primary : C.secondary,
+          align: 'center',
+          baseline: 'middle',
+        });
+      } else {
+        Render.text(c.theme.toUpperCase(), r.x + r.w / 2, r.y + 55, {
+          size: 4.6,
+          mono: true,
+          color: reached ? C.success : C.textDim,
+          align: 'center',
+          baseline: 'middle',
+        });
+      }
     }
 
     UI.hintBar('ARROWS / CLICK SELECT   ENTER PLAY   ESC BACK');

@@ -37,7 +37,9 @@ const Fx = (() => {
   function dmg(x, y, amount, color = '#ffd23f') {
     if (typeof Settings !== 'undefined' && Settings.data && !Settings.data.showDmgNums) return;
     if (dmgs.length >= 32) dmgs.shift();
-    const val = Number.isInteger(amount) ? String(amount) : Number(amount).toFixed(1);
+    const val = typeof amount === 'string'
+      ? amount
+      : (Number.isInteger(amount) ? String(amount) : Number(amount).toFixed(1));
     dmgs.push({
       x: x + (Math.random() * 8 - 4),
       y: y - 4,

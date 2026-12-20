@@ -56,7 +56,7 @@
     '.tbtn-fire{border-color:rgba(255,210,63,0.65);color:#ffd23f}';
 
   const SCRIPTS = [
-    'config/game.config.js', 'config/settings.js',
+    'config/game.config.js', 'config/settings.js', 'systems/records.js',
     'systems/input.js', 'systems/touch.js', 'systems/render.js', 'systems/assets.js',
     'systems/backdrop.js', 'systems/fx.js',
     'systems/physics.js', 'systems/camera.js',

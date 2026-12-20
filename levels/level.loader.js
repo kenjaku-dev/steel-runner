@@ -48,6 +48,7 @@ const LevelLoader = (() => {
   function resetProgress() {
     try {
       localStorage.setItem(PROGRESS_KEY, '1');
+      if (typeof Records !== 'undefined' && Records.reset) Records.reset();
     } catch (e) {}
   }
 

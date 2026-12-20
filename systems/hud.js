@@ -43,7 +43,7 @@ const HUD = (() => {
     Render.circle(rx + railW * prog, trackY + 1.1, 2.5, { fill: '#ffffff', border: C.secondary, borderW: 0.9 });
   }
 
-  function draw({ player, world, level, levelIndex, hasKey, showHint = true, streak = 0 }) {
+  function draw({ player, world, level, levelIndex, hasKey, showHint = true, streak = 0, runTime = 0, coresCollected = 0, coresTotal = 0 }) {
     const C = CONFIG.COLORS;
     const isBoss = Boolean(world.boss && world.boss.hp > 0);
 
@@ -80,8 +80,15 @@ const HUD = (() => {
     for (let i = 0; i < maxHearts; i++) {
       UI.heartIcon(12 + i * 8.2, 24.5, 6.2, i < Math.ceil(player.hp));
     }
-    // Air-jump readiness pip (double jump)
+    // Air-jump & Dash readiness pips
     const airReady = player.grounded || (player.jumpsLeft ?? 0) > 0;
+    const dashReady = (player.dashCd ?? 0) <= 0 && (player.grounded || player.airDashReady !== false);
+    Render.circle(92, 27.6, 2.2, {
+      fill: dashReady ? '#8ff0f6' : 'rgba(100,115,150,0.35)',
+      border: dashReady ? '#ffffff' : 'rgba(130,152,200,0.22)',
+      borderW: 0.5,
+    });
+    Render.text('DSH', 87.5, 24.7, { size: 4.8, mono: true, color: dashReady ? '#8ff0f6' : C.textDim, align: 'right' });
     Render.circle(116, 27.6, 2.2, {
       fill: airReady ? C.secondary : 'rgba(100,115,150,0.35)',
       border: airReady ? '#c8fbff' : 'rgba(130,152,200,0.22)',
@@ -143,24 +150,33 @@ const HUD = (() => {
       }
     }
 
-    // ---- Top-right: Level Progress Rail ----
+    // ---- Top-right: Level Progress Rail + Live Speedrun Timer & Cores ----
     drawProgressRail(player, world, level, hasKey);
+    const rightPad = Settings.data.showFps ? 52 : 8;
+    const tStr = typeof Records !== 'undefined' ? Records.formatTime(runTime) : '00:00.0';
+    const metaW = coresTotal > 0 ? 74 : 42;
+    const metaLabel = coresTotal > 0 ? (tStr + ' · ◆' + coresCollected + '/' + coresTotal) : tStr;
+    UI.pill(Render.w - rightPad - metaW, 20.5, metaW, 9.2, metaLabel, {
+      fill: 'rgba(10, 14, 26, 0.78)',
+      border: coresTotal > 0 && coresCollected >= coresTotal ? C.primary : 'rgba(130,152,200,0.26)',
+      color: coresTotal > 0 && coresCollected >= coresTotal ? C.primary : C.text,
+      size: 4.8,
+    });
 
     // Kill streak pill (appears subtly when chaining defeats without damage)
     if (streak >= 2) {
-      const rightPad = Settings.data.showFps ? 52 : 8;
-      UI.pill(Render.w - rightPad - 46, 22, 46, 10, 'STREAK ×' + streak, {
+      UI.pill(Render.w - rightPad - 46, 32, 46, 9.5, 'STREAK ×' + streak, {
         fill: 'rgba(48, 36, 14, 0.85)',
         border: C.primary,
         color: C.primary,
-        size: 4.9,
+        size: 4.8,
       });
     }
 
     // ---- Bottom: Dynamic controls hint (hidden behind pause/gameover overlays) ----
     if (showHint) {
       const wCount = Weapons.count();
-      UI.hintBar('MOVE WASD/ARROWS   JUMP SPACE(×2)   FIRE X/F   UP+X AIM UP   SWAP 1-' + wCount + '/Q-E/WHEEL   ESC PAUSE');
+      UI.hintBar('MOVE A/D   JUMP SPACE(×2)   DASH SHIFT/C   FIRE X/F   UP+X AIM UP   1-' + wCount + ' SWAP   ESC PAUSE');
     }
   }
 

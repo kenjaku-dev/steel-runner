@@ -1452,4 +1452,86 @@ assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRa
   Input.endFrame();
 }
 
+/* ---------- v1.1 Sprint 1: Dash / Dodge Roll, Data Cores & Speedrun Ranks ---------- */
+{
+  // Dash config & SFX exist
+  assert.ok(CONFIG.PLAYER.dashSpeed >= 240, 'CONFIG.PLAYER.dashSpeed missing');
+  assert.ok(CONFIG.PLAYER.dashDur > 0 && CONFIG.PLAYER.dashCd > 0, 'dash timers missing');
+  Sound.play('dash'); Sound.play('core'); Sound.play('rank');
+
+  // Ground dash: bursts speed, suspends gravity, grants dodge i-frames, respects cooldown
+  const dp = Player.create(100, 230);
+  const dw = { w: 800, h: 270, solids: [{ x: 0, y: 246, w: 800, h: 24 }], enemies: [] };
+  dp.grounded = true; dp.facing = 1; dp.invincibleT = 0;
+  const x0 = dp.x, hp0 = dp.hp;
+  press('Shift');
+  dp.update(1 / 60, dw);
+  release('Shift');
+  assert.ok(dp.dashT > 0, 'pressing Shift did not trigger dash');
+  assert.ok(dp.x - x0 > 3.5, 'dash did not burst horizontally');
+  assert.ok(dp.invincibleT > 0, 'dash did not grant i-frames');
+  dp.hurt(2, -1);
+  assert.strictEqual(dp.hp, hp0, 'player took damage during dash i-frames');
+  Input.endFrame();
+
+  // Cannot immediately re-dash while on cooldown
+  for (let i = 0; i < 12; i++) dp.update(1 / 60, dw);
+  assert.strictEqual(dp.dashT, 0, 'dash should have ended');
+  assert.ok(dp.dashCd > 0, 'dash cooldown should still be active');
+  press('c'); dp.update(1 / 60, dw); release('c');
+  assert.strictEqual(dp.dashT, 0, 'dash must respect cooldown');
+  Input.endFrame();
+
+  // Air dash allowed once per jump until landing
+  dp.dashCd = 0; dp.grounded = false; dp.airDashReady = true; dp.vy = 40;
+  press('c'); dp.update(1 / 60, dw); release('c');
+  assert.ok(dp.dashT > 0, 'air dash with C did not trigger');
+  assert.strictEqual(dp.airDashReady, false, 'air dash did not consume airDashReady');
+  Input.endFrame();
+
+  // Records module: loaded in boot.js, computes ranks accurately, merges best records
+  assert.ok(files.includes('systems/records.js'), 'boot.js must load systems/records.js');
+  assert.strictEqual(typeof globalThis.Records, 'object', 'Records module missing');
+  Records.reset();
+  assert.strictEqual(Records.computeRank({ time: 28, deaths: 0, cores: 3, maxCores: 3, parTime: 35 }), 'S');
+  assert.strictEqual(Records.computeRank({ time: 45, deaths: 1, cores: 2, maxCores: 3, parTime: 35 }), 'A');
+  assert.strictEqual(Records.computeRank({ time: 80, deaths: 3, cores: 0, maxCores: 3, parTime: 35 }), 'B');
+  assert.strictEqual(Records.computeRank({ time: 120, deaths: 5, cores: 0, maxCores: 3, parTime: 35 }), 'C');
+
+  Records.save(1, { time: 42.5, deaths: 1, cores: 2, maxCores: 3, parTime: 35 });
+  assert.strictEqual(Records.get(1).rank, 'A');
+  Records.save(1, { time: 29.0, deaths: 0, cores: 3, maxCores: 3, parTime: 35 });
+  assert.strictEqual(Records.get(1).rank, 'S');
+  assert.strictEqual(Records.get(1).bestTime, 29.0);
+  // A worse later run must NOT downgrade best rank, bestTime, or bestCores
+  Records.save(1, { time: 95.0, deaths: 4, cores: 1, maxCores: 3, parTime: 35 });
+  assert.strictEqual(Records.get(1).rank, 'S', 'worse run downgraded best rank');
+  assert.strictEqual(Records.get(1).bestTime, 29.0, 'worse run overwrote bestTime');
+  assert.strictEqual(Records.get(1).bestCores, 3, 'worse run lowered bestCores');
+
+  // All 8 non-boss levels declare 3 valid Data Cores, and collecting one works in ScreenGame
+  gotoPage(1);
+  const l1 = globalThis.__game.level;
+  assert.ok(Array.isArray(l1.cores) && l1.cores.length === 3, 'L1 must declare 3 Data Cores');
+  assert.strictEqual(globalThis.__game.coresCollected, 0, 'coresCollected must start at 0');
+  const p1 = globalThis.__game.player;
+  p1.x = l1.cores[0].x - 2; p1.y = l1.cores[0].y - 2; p1.vx = 0; p1.vy = 0;
+  pump(2);
+  assert.strictEqual(globalThis.__game.coresCollected, 1, 'overlapping Data Core did not collect it');
+  assert.ok(globalThis.__game.runTime > 0, 'live speedrun timer runTime not advancing');
+  // Regression: Fx.dmg must preserve string labels like 'CORE 1/3' and '+1' without turning into NaN
+  Settings.data.showDmgNums = true;
+  const origTxt = Render.text;
+  const seenLabels = [];
+  Render.text = (s, ...rest) => { seenLabels.push(String(s)); return origTxt(s, ...rest); };
+  Fx.dmg(100, 100, 'CORE 1/3', '#8ff0f6');
+  Fx.dmg(100, 100, '+1', '#5ce085');
+  Fx.drawWorld(ctxMock);
+  Render.text = origTxt;
+  assert.ok(seenLabels.includes('CORE 1/3'), 'Fx.dmg string label "CORE 1/3" was lost or became NaN');
+  assert.ok(seenLabels.includes('+1'), 'Fx.dmg string label "+1" was lost');
+  assert.ok(!seenLabels.includes('NaN'), 'Fx.dmg rendered NaN!');
+  Records.reset();
+}
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

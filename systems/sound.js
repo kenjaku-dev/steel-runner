@@ -729,6 +729,23 @@ const Sound = (() => {
         e.sfxTone.triggerAttackRelease(330, 0.11, now + 0.05, 0.32);
         break;
       }
+      case 'dash': {
+        e.sfxNoiseFilter.frequency.setValueAtTime(3800, now);
+        e.sfxNoise.triggerAttackRelease(0.11, safeT('sfxNoise', now), 0.52);
+        e.sfxFm.triggerAttackRelease(620 * j, 0.08, now, 0.34);
+        e.sfxFm.triggerAttackRelease(980 * j, 0.07, now + 0.03, 0.28);
+        break;
+      }
+      case 'core': {
+        [784, 1047, 1319, 1568].forEach((f, i) =>
+          e.sfxFm.triggerAttackRelease(f, 0.22, now + i * 0.055, 0.46));
+        break;
+      }
+      case 'rank': {
+        e.sfxFm.triggerAttackRelease([523, 659, 784, 1047], 0.55, now, 0.52);
+        e.sfxLow.triggerAttackRelease(130, 0.22, safeT('sfxLow', now), 0.58);
+        break;
+      }
     }
   }
 
