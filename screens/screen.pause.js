@@ -52,8 +52,17 @@ const ScreenPause = (() => {
     if (Sound.setPaused) Sound.setPaused(true);
   }
 
+  function muteRect() {
+    return { x: Render.w / 2 + 64, y: 47, w: 33, h: 12.5 };
+  }
+
   function update(dt) {
     Fx.update(dt);
+    if (UI.hit(muteRect()) && Input.consumeClick()) {
+      if (Sound.toggleMute) Sound.toggleMute();
+      Sound.play('uiMove');
+      return;
+    }
     const prev = sel;
     if (Input.justPressed('ArrowUp', 'w')) sel = (sel + items.length - 1) % items.length;
     if (Input.justPressed('ArrowDown', 's')) sel = (sel + 1) % items.length;
@@ -92,9 +101,12 @@ const ScreenPause = (() => {
       ? Math.min(100, Math.max(0, Math.round((g.player.x / Math.max(1, g.level.exit.x)) * 100)))
       : 0;
 
-    UI.panel(cx - 102, 42, 204, 178, { r: 10, fill: 'rgba(12, 16, 30, 0.90)' });
-    Render.glowText('PAUSED', cx, 60, {
-      size: 19, color: C.primary, align: 'center', baseline: 'middle', glow: C.primary, blur: 10,
+    UI.panel(cx - 104, 40, 208, 182, {
+      r: 11, fill: 'rgba(11, 15, 28, 0.92)', bracket: true, bracketColor: 'rgba(255,210,63,0.42)',
+    });
+    UI.muteButton(muteRect());
+    Render.glowText('PAUSED', cx, 59, {
+      size: 18.5, color: C.primary, align: 'center', baseline: 'middle', glow: C.primary, blur: 10, weight: '800',
     });
 
     if (g.level && g.player) {
@@ -110,12 +122,15 @@ const ScreenPause = (() => {
       UI.button(r, it.label, {
         active: i === sel,
         hovered: UI.hit(r),
+        primary: i === 0,
+        chevron: i === 0,
+        primaryText: '#061a0e',
         accent: it.accent,
-        size: 8.0,
+        size: 7.9,
       });
     });
 
-    UI.hintBar('UP/DOWN OR MOUSE   ENTER SELECT   ESC RESUME');
+    UI.hintBar('ENTER SELECT   ESC RESUME');
   }
 
   return { enter, update, draw };

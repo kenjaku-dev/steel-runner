@@ -47,13 +47,13 @@ const HUD = (() => {
     const C = CONFIG.COLORS;
     const isBoss = Boolean(world.boss && world.boss.hp > 0);
 
-    // ---- Top-left: Status Card (Level label + HP bar + Hearts + Pips) ----
-    const cardW = 122;
-    const cardH = level.key ? 39 : 29;
-    UI.panel(6, 5, cardW, cardH, { r: 6, fill: 'rgba(10,14,26,0.76)' });
+    // ---- Top-left: Status Card (Level label + HP bar + Hearts + Divider + DSH/2J) ----
+    const cardW = 126;
+    const cardH = level.key ? 40 : 30;
+    UI.panel(6, 5, cardW, cardH, { r: 7, fill: 'rgba(10,14,26,0.80)' });
 
-    Render.text('L' + (levelIndex + 1) + ' · ' + (level.name || ''), 12, 8.5, {
-      size: 5.8,
+    Render.text('L' + (levelIndex + 1) + ' · ' + (level.name || ''), 12, 8.2, {
+      size: 5.6,
       mono: true,
       color: C.textDim,
     });
@@ -62,39 +62,39 @@ const HUD = (() => {
     const oneHitHp = (CONFIG.DIFFICULTY[Settings.data.difficulty]?.damage ?? 1) + 0.01;
     const hpColor = player.hp <= Math.max(oneHitHp, player.maxHp * 0.3) ? C.danger
       : player.hp <= player.maxHp * 0.55 ? C.warning : C.success;
-    UI.progressBar(12, 17, 78, 5.2, player.hp, player.maxHp, player.hpTrail ?? player.hp, {
+    UI.progressBar(12, 16.5, 82, 5.2, player.hp, player.maxHp, player.hpTrail ?? player.hp, {
       color: hpColor,
       trailColor: 'rgba(255,214,120,0.85)',
     });
 
     // Numeric HP pill
-    Render.text(Math.ceil(Math.max(0, player.hp)) + '/' + player.maxHp, 121, 16.5, {
-      size: 6,
+    Render.text(Math.ceil(Math.max(0, player.hp)) + '/' + player.maxHp, 125, 16.0, {
+      size: 5.9,
       mono: true,
       color: C.text,
       align: 'right',
     });
 
-    // Mini heart row + air-jump pips
+    // Mini heart row + vertical tech divider + DSH/2J pips
     const maxHearts = Math.min(8, player.maxHp);
     for (let i = 0; i < maxHearts; i++) {
-      UI.heartIcon(12 + i * 8.2, 24.5, 6.2, i < Math.ceil(player.hp));
+      UI.heartIcon(12 + i * 7.8, 24.4, 5.9, i < Math.ceil(player.hp));
     }
-    // Air-jump & Dash readiness pips
+    Render.box(74.5, 24.2, 0.7, 7.2, { fill: 'rgba(148,172,220,0.22)' });
     const airReady = player.grounded || (player.jumpsLeft ?? 0) > 0;
     const dashReady = (player.dashCd ?? 0) <= 0 && (player.grounded || player.airDashReady !== false);
-    Render.circle(92, 27.6, 2.2, {
+    Render.text('DSH', 79.5, 25.0, { size: 4.5, mono: true, color: dashReady ? '#8ff0f6' : C.textDim });
+    Render.circle(94.5, 27.6, 2.0, {
       fill: dashReady ? '#8ff0f6' : 'rgba(100,115,150,0.35)',
       border: dashReady ? '#ffffff' : 'rgba(130,152,200,0.22)',
       borderW: 0.5,
     });
-    Render.text('DSH', 87.5, 24.7, { size: 4.8, mono: true, color: dashReady ? '#8ff0f6' : C.textDim, align: 'right' });
-    Render.circle(116, 27.6, 2.2, {
+    Render.text('2J', 102.5, 25.0, { size: 4.8, mono: true, color: airReady ? C.secondary : C.textDim });
+    Render.circle(114.5, 27.6, 2.0, {
       fill: airReady ? C.secondary : 'rgba(100,115,150,0.35)',
       border: airReady ? '#c8fbff' : 'rgba(130,152,200,0.22)',
       borderW: 0.5,
     });
-    Render.text('2J', 111, 24.7, { size: 5.2, mono: true, color: airReady ? C.secondary : C.textDim, align: 'right' });
 
     // Key badge row (only on keyed levels)
     if (level.key) {
@@ -115,15 +115,21 @@ const HUD = (() => {
       const phaseCol = b.phase === 3 ? C.danger : b.phase === 2 ? C.warning : C.secondary;
 
       UI.panel(bx - 6, 4, bw + 12, 22, {
-        r: 6,
-        fill: 'rgba(16, 10, 22, 0.84)',
-        border: b.phase === 3 ? C.danger : 'rgba(180,120,160,0.36)',
+        r: 7,
+        fill: 'rgba(16, 10, 22, 0.88)',
+        border: b.phase === 3 ? C.danger : 'rgba(180,120,160,0.40)',
         glow: b.phase === 3 ? C.danger : undefined,
         blur: 10,
       });
+      // Phase pips (left of title)
+      for (let pi = 1; pi <= 3; pi++) {
+        Render.circle(bx + (pi - 1) * 5.2, 9.6, 1.6, {
+          fill: pi <= b.phase ? phaseCol : 'rgba(120,130,160,0.28)',
+        });
+      }
       Render.text((b.name ?? 'BOSS') + (b.phase === 3 ? ' · OVERDRIVE' : b.phase === 2 ? ' · PHASE 2' : ''),
-        Render.w / 2, 7.2, {
-          size: 6.2,
+        Render.w / 2, 7.0, {
+          size: 6.0,
           mono: true,
           color: phaseCol,
           align: 'center',
@@ -176,7 +182,7 @@ const HUD = (() => {
     // ---- Bottom: Dynamic controls hint (hidden behind pause/gameover overlays) ----
     if (showHint) {
       const wCount = Weapons.count();
-      UI.hintBar('MOVE A/D   JUMP SPACE(×2)   DASH SHIFT/C   FIRE X/F   UP+X AIM UP   1-' + wCount + ' SWAP   ESC PAUSE');
+      UI.hintBar('A/D MOVE   SPACE JUMP(×2)   SHIFT DASH   X FIRE   W+X UP   1-' + wCount + ' SWAP   ESC PAUSE');
     }
   }
 

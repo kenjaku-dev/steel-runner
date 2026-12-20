@@ -622,13 +622,10 @@ const ScreenGame = (() => {
       const rank = lastRank || 'A';
       const rankCol = rank === 'S' ? C.primary : (rank === 'A' ? C.secondary : (rank === 'B' ? C.success : C.textDim));
       const tStr = typeof Records !== 'undefined' ? Records.formatTime(runTime) : runTime.toFixed(1) + 's';
-      Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6,8,18,0.68)' });
-      Render.roundBox(cx - 150, 58, 300, 148, 10, {
-        fill: 'rgba(14,18,32,0.92)',
-        border: C.primary,
-        borderW: 1.2,
-        glow: C.primary,
-        blur: 16,
+      Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6,8,18,0.72)' });
+      UI.panel(cx - 150, 56, 300, 152, {
+        r: 12, fill: 'rgba(12,16,30,0.94)', border: C.primary, borderW: 1.2,
+        glow: C.primary, blur: 16, bracket: true, bracketColor: 'rgba(255,210,63,0.52)',
       });
       Render.glowText('YOU BEAT THE ' + (bs?.short ?? 'BOSS') + '!', cx, 78, {
         size: 15.5, color: C.primary, align: 'center', glow: C.primary, blur: 10,
@@ -657,6 +654,9 @@ const ScreenGame = (() => {
         UI.button(b.rect, b.label, {
           active: i === 0,
           hovered: UI.hit(b.rect),
+          primary: i === 0,
+          chevron: i === 0,
+          primaryText: b.accent === C.success ? '#061a0e' : '#0a0c16',
           accent: b.accent,
           size: 7.4,
         });

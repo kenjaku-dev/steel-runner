@@ -1604,4 +1604,34 @@ assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRa
   Hazards.clear();
 }
 
+/* ---------- Audio stutter root-cause fixes & UI overhaul ---------- */
+{
+  // Sound anti-stutter config & mute toggle seam
+  assert.strictEqual(typeof Sound.engineStats, 'function', 'Sound.engineStats missing');
+  const st = Sound.engineStats();
+  assert.ok(st.lookAhead >= 0.14, 'Tone lookAhead too tight for 60fps canvas: ' + st.lookAhead);
+  assert.strictEqual(st.reverbFixed, true, 'Reverb IR must be fixed (never regenerated on track switch)');
+  assert.ok(st.sidechainMinGap >= 0.18, 'Sidechain minGap too short (causes double-kick clicks)');
+  assert.ok(st.maxOscPerVoice <= 2, 'Fat oscillators must be capped at 2 for stutter-free playback');
+
+  assert.strictEqual(typeof Sound.toggleMute, 'function', 'Sound.toggleMute missing');
+  assert.strictEqual(typeof Sound.isMuted, 'function', 'Sound.isMuted missing');
+  const origMv = Settings.data.musicVol;
+  const origSv = Settings.data.sfxVol;
+  Settings.data.musicVol = 6; Settings.data.sfxVol = 8;
+  Sound.toggleMute();
+  assert.strictEqual(Sound.isMuted(), true, 'toggleMute did not mute audio');
+  Sound.toggleMute();
+  assert.strictEqual(Sound.isMuted(), false, 'second toggleMute did not restore audio');
+  assert.strictEqual(Settings.data.musicVol, 6, 'toggleMute did not restore previous musicVol');
+  Settings.data.musicVol = origMv; Settings.data.sfxVol = origSv;
+
+  // UI primitives: toggleSwitch & muteButton exist and render safely
+  assert.strictEqual(typeof UI.toggleSwitch, 'function', 'UI.toggleSwitch missing');
+  assert.strictEqual(typeof UI.muteButton, 'function', 'UI.muteButton missing');
+  UI.toggleSwitch(10, 10, true, true);
+  UI.muteButton({ x: 400, y: 8, w: 36, h: 13 });
+  UI.hintBar('ENTER SELECT   ESC BACK   SHIFT DASH');
+}
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

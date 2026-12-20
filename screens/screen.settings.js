@@ -146,7 +146,9 @@ const ScreenSettings = (() => {
     });
 
     const panelH = rows.length * 19.2 + 14;
-    UI.panel(62, 35, Render.w - 124, panelH, { r: 10 });
+    UI.panel(62, 35, Render.w - 124, panelH, {
+      r: 11, bracket: true, bracketColor: 'rgba(79,214,224,0.40)',
+    });
 
     rows.forEach((row, i) => {
       const r = rowRect(i);
@@ -179,27 +181,25 @@ const ScreenSettings = (() => {
           size: 7, mono: true, color: isSel ? C.primary : C.textDim, align: 'right', baseline: 'middle',
         });
       } else if (row.type === 'toggle') {
-        const on = Boolean(row.get(d));
-        UI.pill(r.x + r.w - 46, r.y + 4, 36, 11, on ? 'ON' : 'OFF', {
-          fill: on ? 'rgba(24,70,42,0.9)' : 'rgba(30,34,48,0.85)',
-          border: on ? C.success : 'rgba(130,152,200,0.28)',
-          color: on ? C.success : C.textDim,
-          size: 5.5,
-        });
+        UI.toggleSwitch(r.x + r.w - 44, r.y + (r.h - 11) / 2, Boolean(row.get(d)), isSel);
       } else if (row.type === 'choice') {
         const val = row.get(d).toUpperCase();
         const col = val === 'HARD' ? C.danger : val === 'EASY' ? C.success : C.secondary;
-        UI.pill(r.x + r.w - 64, r.y + 4, 54, 11, val, {
+        UI.pill(r.x + r.w - 64, r.y + (r.h - 11) / 2, 54, 11, val, {
           fill: 'rgba(18,24,42,0.9)', border: col, color: col, size: 5.5,
         });
       } else {
-        UI.pill(r.x + r.w - 58, r.y + 4, 48, 11, 'ENTER', {
-          fill: 'rgba(54,24,30,0.85)', border: 'rgba(255,93,108,0.45)', color: C.danger, size: 5.2,
+        const isDestructive = row.label === 'RESET PROGRESS';
+        UI.pill(r.x + r.w - 60, r.y + (r.h - 11) / 2, 50, 11, isDestructive ? 'CLEAR' : 'RESET', {
+          fill: isDestructive ? 'rgba(58,20,28,0.88)' : 'rgba(42,36,20,0.85)',
+          border: isDestructive ? 'rgba(255,93,108,0.52)' : 'rgba(255,210,63,0.42)',
+          color: isDestructive ? C.danger : C.primary,
+          size: 5.1,
         });
       }
     });
 
-    UI.hintBar('UP/DOWN SELECT   LEFT/RIGHT OR CLICK CHANGE   ESC BACK');
+    UI.hintBar('ARROWS CHANGE   ENTER TOGGLE   ESC BACK');
     Fx.draw();
   }
 

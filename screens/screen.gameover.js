@@ -72,11 +72,12 @@ const ScreenGameOver = (() => {
       ? Math.min(100, Math.max(0, Math.round((g.player.x / Math.max(1, g.level.exit.x)) * 100)))
       : 0;
 
-    UI.panel(cx - 116, 56, 232, 146, {
-      r: 10, fill: 'rgba(18, 10, 16, 0.92)', border: 'rgba(255,93,108,0.48)', glow: C.danger, blur: 14,
+    UI.panel(cx - 118, 54, 236, 150, {
+      r: 11, fill: 'rgba(18, 10, 16, 0.94)', border: 'rgba(255,93,108,0.50)',
+      glow: C.danger, blur: 14, bracket: true, bracketColor: 'rgba(255,93,108,0.55)',
     });
-    Render.glowText('GAME OVER', cx, 78, {
-      size: 21, color: C.danger, align: 'center', baseline: 'middle', glow: C.danger, blur: 12,
+    Render.glowText('GAME OVER', cx, 77, {
+      size: 20.5, color: C.danger, align: 'center', baseline: 'middle', glow: C.danger, blur: 12, weight: '800',
     });
 
     if (g.level && g.player) {
@@ -89,12 +90,14 @@ const ScreenGameOver = (() => {
       UI.button(r, it.label, {
         active: i === sel,
         hovered: UI.hit(r),
+        primary: i === 0,
+        chevron: i === 0,
         accent: it.accent,
-        size: 8.0,
+        size: 7.9,
       });
     });
 
-    UI.hintBar('ENTER RETRY   ESC MENU   OR CLICK');
+    UI.hintBar('ENTER RETRY   ESC MENU');
   }
 
   return { enter, update, draw };
