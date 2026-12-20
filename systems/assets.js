@@ -109,7 +109,7 @@ const Assets = (() => {
     for (const k of keys) loadOne(k);
   }
 
-  function preloadLevel(level, isBoss) {
+  function preloadLevel(level, isBoss, bossKind = 0) {
     if (!level) return;
     const keys = [...PLAYER_FRAMES, 'key', 'heart'];
     if (level.theme) {
@@ -124,7 +124,9 @@ const Assets = (() => {
       }
     }
     if (isBoss) {
-      keys.push('boss_guardian', 'boss_wraith');
+      if (bossKind === 1) keys.push('boss_guardian');
+      else if (bossKind === 2) keys.push('boss_wraith');
+      else keys.push('boss_guardian', 'boss_wraith');
     }
     preload(keys);
   }

@@ -1,22 +1,55 @@
 /* =============================================================
- * screens/screen.pause.js — frosted PAUSE overlay with run stats
- * and full mouse + keyboard control. Exact item order preserved:
- *   [RESUME, RESTART LEVEL, QUIT TO MENU]
+ * screens/screen.pause.js — frosted PAUSE overlay with run stats,
+ * audio ducking, and full mouse + keyboard control.
+ * Exact indices 0..2 preserved for tests/smoke.js:
+ *   0: RESUME   1: RESTART LEVEL   2: QUIT TO MENU   3: SETTINGS
  * ============================================================= */
 const ScreenPause = (() => {
   let sel = 0;
   const items = [
-    { label: 'RESUME', accent: CONFIG.COLORS.success, action: () => Game.switchTo('game', true) },
-    { label: 'RESTART LEVEL', accent: CONFIG.COLORS.primary, action: () => Game.switchTo('game') },
-    { label: 'QUIT TO MENU', accent: CONFIG.COLORS.danger, action: () => { location.href = '../index.html'; } },
+    {
+      label: 'RESUME',
+      accent: CONFIG.COLORS.success,
+      action: () => {
+        if (Sound.setPaused) Sound.setPaused(false);
+        Game.switchTo('game', true);
+      },
+    },
+    {
+      label: 'RESTART LEVEL',
+      accent: CONFIG.COLORS.primary,
+      action: () => {
+        if (Sound.setPaused) Sound.setPaused(false);
+        Game.switchTo('game');
+      },
+    },
+    {
+      label: 'QUIT TO MENU',
+      accent: CONFIG.COLORS.danger,
+      action: () => {
+        if (Sound.setPaused) Sound.setPaused(false);
+        location.href = '../index.html';
+      },
+    },
+    {
+      label: 'SETTINGS',
+      accent: CONFIG.COLORS.secondary,
+      action: () => {
+        if (typeof ScreenSettings !== 'undefined' && ScreenSettings.setReturnTo) {
+          ScreenSettings.setReturnTo('pause');
+        }
+        Game.switchTo('settings');
+      },
+    },
   ];
 
   function itemRect(i) {
-    return { x: Render.w / 2 - 80, y: 120 + i * 26, w: 160, h: 21 };
+    return { x: Render.w / 2 - 80, y: 112 + i * 24, w: 160, h: 20 };
   }
 
   function enter() {
     sel = 0;
+    if (Sound.setPaused) Sound.setPaused(true);
   }
 
   function update(dt) {
@@ -59,14 +92,14 @@ const ScreenPause = (() => {
       ? Math.min(100, Math.max(0, Math.round((g.player.x / Math.max(1, g.level.exit.x)) * 100)))
       : 0;
 
-    UI.panel(cx - 102, 54, 204, 158, { r: 10, fill: 'rgba(12, 16, 30, 0.90)' });
-    Render.glowText('PAUSED', cx, 72, {
+    UI.panel(cx - 102, 42, 204, 178, { r: 10, fill: 'rgba(12, 16, 30, 0.90)' });
+    Render.glowText('PAUSED', cx, 60, {
       size: 19, color: C.primary, align: 'center', baseline: 'middle', glow: C.primary, blur: 10,
     });
 
     if (g.level && g.player) {
-      UI.statRow(cx - 80, 92, 160, 'STAGE', 'L' + ((g.levelIndex ?? 0) + 1) + ' · ' + g.level.name, C.text);
-      UI.statRow(cx - 80, 102, 160, 'HEALTH / PROGRESS', Math.ceil(g.player.hp) + '/' + g.player.maxHp + '  ·  ' + progPct + '%', C.secondary);
+      UI.statRow(cx - 80, 80, 160, 'STAGE', 'L' + ((g.levelIndex ?? 0) + 1) + ' · ' + g.level.name, C.text);
+      UI.statRow(cx - 80, 91, 160, 'HEALTH / PROGRESS', Math.ceil(g.player.hp) + '/' + g.player.maxHp + '  ·  ' + progPct + '%', C.secondary);
     }
 
     items.forEach((it, i) => {
@@ -75,7 +108,7 @@ const ScreenPause = (() => {
         active: i === sel,
         hovered: UI.hit(r),
         accent: it.accent,
-        size: 8.2,
+        size: 8.0,
       });
     });
 

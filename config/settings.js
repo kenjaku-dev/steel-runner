@@ -13,6 +13,7 @@ const Settings = (() => {
     difficulty: 'normal', // easy | normal | hard  (CONFIG.DIFFICULTY)
     crtOverlay: false,    // optional subtle CRT scanlines (off for clean HD)
     showDmgNums: true,    // floating world-space damage numbers
+    upToJump: false,      // keep W/ArrowUp dedicated to aim-up unless opted in
   };
 
   let data = { ...DEFAULTS };

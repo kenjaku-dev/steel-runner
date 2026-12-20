@@ -124,6 +124,10 @@ const ScreenMenu = (() => {
     return { x: Render.w / 2 - w / 2, y: y0 + i * (h + gap), w, h };
   }
 
+  function closeModalRect() {
+    return { x: Render.w - 50, y: 31, w: 18, h: 16 };
+  }
+
   function update(dt) {
     t += dt;
     Fx.update(dt);
@@ -137,7 +141,7 @@ const ScreenMenu = (() => {
 
     if (showLevels) {
       const cat = LevelLoader.CATALOG;
-      if (Input.cancel()) {
+      if (Input.cancel() || (UI.hit(closeModalRect()) && Input.consumeClick())) {
         showLevels = false;
         Sound.play('uiMove');
         return;
@@ -202,6 +206,18 @@ const ScreenMenu = (() => {
     const prog = LevelLoader.progress();
     Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6, 9, 18, 0.72)' });
     UI.panel(24, 24, Render.w - 48, Render.h - 48, { r: 10, fill: 'rgba(11, 15, 28, 0.90)' });
+
+    // Clickable close (×) button for mouse-only players
+    const cr = closeModalRect();
+    const cHov = UI.hit(cr);
+    Render.roundBox(cr.x, cr.y, cr.w, cr.h, 4, {
+      fill: cHov ? 'rgba(255,93,108,0.28)' : 'rgba(255,255,255,0.06)',
+      border: cHov ? C.danger : 'rgba(130,152,200,0.32)',
+      borderW: 0.8,
+    });
+    Render.text('×', cr.x + cr.w / 2, cr.y + cr.h / 2 + 0.5, {
+      size: 10, color: cHov ? C.danger : C.text, align: 'center', baseline: 'middle', weight: '700',
+    });
 
     Render.glowText('SELECT LEVEL', Render.w / 2, 42, {
       size: 16, color: C.primary, align: 'center', baseline: 'middle', glow: C.primary, blur: 8,

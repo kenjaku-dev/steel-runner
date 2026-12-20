@@ -8,16 +8,18 @@ const Camera = (() => {
   let x = 0, y = 0, prevX = 0, prevY = 0;
   let lookX = 0;
   let baseY = 0;
+  let baseYInit = false;
   let trauma = 0;
   let shakeTime = 0;
   let shakeMax = 0;
+  let shakeDecay = 2.4;
   let zoom = 1;
   let arena = false;
 
   function reset() {
     x = 0; y = 0; prevX = 0; prevY = 0;
-    lookX = 0; baseY = 0;
-    trauma = 0; shakeMax = 0; shakeTime = 0;
+    lookX = 0; baseY = 0; baseYInit = false;
+    trauma = 0; shakeMax = 0; shakeTime = 0; shakeDecay = 2.4;
     zoom = 1;
     arena = false;
   }
@@ -31,8 +33,8 @@ const Camera = (() => {
     const t = Math.min(1, Math.max(0.25, power / 5));
     trauma = Math.min(1, Math.max(trauma, t));
     shakeMax = Math.max(shakeMax, power * 1.15);
-    // Keep shake duration proportional to requested dur cleanly
-    if (dur > 0) shakeTime = Math.max(shakeTime, 0);
+    const rate = t / Math.max(0.08, dur || 0.25);
+    shakeDecay = trauma > t ? Math.min(shakeDecay, rate) : rate;
   }
 
   function punchZoom(amount = 0.032) {
@@ -43,8 +45,8 @@ const Camera = (() => {
   function update(dt) {
     shakeTime += dt;
     if (trauma > 0) {
-      trauma = Math.max(0, trauma - dt * 2.4);
-      if (trauma === 0) shakeMax = 0;
+      trauma = Math.max(0, trauma - dt * shakeDecay);
+      if (trauma === 0) { shakeMax = 0; shakeDecay = 2.4; }
     }
     if (zoom > 1) {
       zoom = 1 + (zoom - 1) * Math.exp(-8 * dt);
@@ -64,6 +66,14 @@ const Camera = (() => {
 
     const tx = target.x + target.w / 2 + lookX - Render.w / 2;
     const centerY = target.y + target.h / 2;
+    if (!baseYInit) {
+      baseY = centerY;
+      baseYInit = true;
+      if (world.h > Render.h) {
+        y = Math.max(0, Math.min(centerY - Render.h / 2, world.h - Render.h));
+        prevY = y;
+      }
+    }
     if (Math.abs(centerY - baseY) > F.deadzoneY) {
       baseY = centerY - Math.sign(centerY - baseY) * F.deadzoneY;
     }

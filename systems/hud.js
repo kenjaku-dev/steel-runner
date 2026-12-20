@@ -58,8 +58,9 @@ const HUD = (() => {
       color: C.textDim,
     });
 
-    // Smooth HP bar with delayed damage trail
-    const hpColor = player.hp <= Math.max(1, player.maxHp * 0.3) ? C.danger
+    // Smooth HP bar with delayed damage trail (danger red when 1 hit away on any difficulty)
+    const oneHitHp = (CONFIG.DIFFICULTY[Settings.data.difficulty]?.damage ?? 1) + 0.01;
+    const hpColor = player.hp <= Math.max(oneHitHp, player.maxHp * 0.3) ? C.danger
       : player.hp <= player.maxHp * 0.55 ? C.warning : C.success;
     UI.progressBar(12, 17, 78, 5.2, player.hp, player.maxHp, player.hpTrail ?? player.hp, {
       color: hpColor,
@@ -190,9 +191,11 @@ const HUD = (() => {
 
   function showWeaponBar(on) {
     const e = el();
-    if (!e) return;
-    bindClick(e);
-    e.classList.toggle('on', on);
+    if (e) {
+      bindClick(e);
+      e.classList.toggle('on', on);
+    }
+    if (typeof Touch !== 'undefined' && Touch.setVisible) Touch.setVisible(on);
     if (typeof Render !== 'undefined' && Render.resize) Render.resize();
   }
 

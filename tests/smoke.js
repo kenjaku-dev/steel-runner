@@ -529,7 +529,7 @@ assert.strictEqual(bp.dead, false, 'player still dead after retry');
 assert.strictEqual(bp.hp, bp.maxHp, 'player hp not restored');
 assert.strictEqual(Bullets.count(), 0, 'bullets not cleared on death');
 
-// final blow -> door unlocks -> victory -> hub page
+// final blow -> door unlocks -> victory -> next level (level6.html)
 boss.hurt(45);
 pump(2);
 assert.ok(boss.hp <= 0, 'boss did not die');
@@ -537,7 +537,7 @@ bp.x = 892; bp.y = 230; bp.vx = 0; bp.vy = 0;   // boss door at x 900
 pump(3);
 assert.strictEqual(globalThis.__game.victory, true, 'boss door did not trigger victory');
 key('Enter'); pump(2);
-assert.strictEqual(location.href, '../index.html', 'victory did not navigate to the hub');
+assert.strictEqual(location.href, 'level6.html', 'L5 mid-boss victory Enter must continue to level6.html');
 location.href = '';
 // the victory saves CONTINUE progress pointing at the next world
 assert.strictEqual(LevelLoader.progress(), 6, 'victory did not save CONTINUE progress');
@@ -780,7 +780,7 @@ assert.strictEqual(Render.w, 480, 'logical Render.w must stay 480');
 assert.strictEqual(Render.h, 270, 'logical Render.h must stay 270');
 assert.strictEqual(CONFIG.RENDER.width, 1280, 'CONFIG.RENDER.width must be 1280');
 assert.strictEqual(CONFIG.RENDER.height, 720, 'CONFIG.RENDER.height must be 720');
-assert.strictEqual(CONFIG.VERSION, '0.9.0', 'CONFIG.VERSION must be 0.9.0');
+assert.strictEqual(CONFIG.VERSION, '1.0.0', 'CONFIG.VERSION must be 1.0.0');
 assert.strictEqual(typeof Render.beginFrame, 'function', 'Render.beginFrame missing');
 assert.strictEqual(typeof Render.roundBox, 'function', 'Render.roundBox missing');
 assert.strictEqual(typeof Render.glowText, 'function', 'Render.glowText missing');
@@ -1362,6 +1362,94 @@ assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRa
   iw.boss.hurt(15); // phase 3
   assert.strictEqual(Sound.intensity(), 3, 'boss phase 3 must raise Sound intensity to 3');
   Sound.setIntensity(1);
+}
+
+/* ---------- full audit fix plan (Phases A, B, C, D) ---------- */
+{
+  // Phase A1: index.html rejects decimal ?level=1.5 via Number.isInteger
+  const idx = fs.readFileSync(`${DIR}/index.html`, 'utf8');
+  assert.ok(idx.includes('Number.isInteger'), 'index.html must validate integer ?level query');
+
+  // Phase A2: all 10 level HTML pages include responsive viewport meta
+  for (let n = 1; n <= 10; n++) {
+    const lh = fs.readFileSync(`${DIR}/levels/level${n}.html`, 'utf8');
+    assert.ok(lh.includes('name="viewport"'), `levels/level${n}.html missing viewport meta tag`);
+  }
+
+  // Phase A3: W / ArrowUp aims upward WITHOUT forcing accidental ground jump by default
+  Settings.data.upToJump = false;
+  const ap = Player.create(120, 230);
+  const aw = { w: 600, h: 270, solids: [{ x: 0, y: 246, w: 600, h: 24 }], enemies: [] };
+  ap.grounded = true; ap.vy = 0;
+  press('w');
+  ap.update(1 / 60, aw);
+  release('w');
+  assert.strictEqual(ap.grounded, true, 'pressing W must NOT jump when upToJump is false');
+  assert.strictEqual(ap.aimUp, true, 'pressing W must still aim upward');
+  Input.endFrame();
+
+  // Optional upToJump=true restores W-to-jump behavior
+  Settings.data.upToJump = true;
+  press('w');
+  ap.update(1 / 60, aw);
+  release('w');
+  assert.strictEqual(ap.grounded, false, 'pressing W must jump when upToJump is true');
+  Settings.data.upToJump = false;
+  Input.endFrame();
+
+  // Phase B1: Camera.shake honors custom dur & tall-world baseY snap
+  Settings.data.screenShake = true;
+  Camera.reset();
+  Camera.shake(4, 0.5);
+  Camera.update(0.32);
+  assert.strictEqual(Camera.shaking, true, 'Camera.shake(4, 0.5) ended too early at 0.32s');
+  Camera.update(0.25);
+  assert.strictEqual(Camera.shaking, false, 'Camera.shake(4, 0.5) never stopped after 0.57s');
+
+  Camera.reset();
+  Camera.follow({ x: 100, y: 400, w: 12, h: 16, vx: 0, facing: 1 }, { w: 960, h: 540 }, 1 / 60);
+  assert.ok(Camera.y > 100, 'Camera.follow must initialize vertical framing on tall worlds');
+  Camera.reset();
+
+  // Phase B2: Pause audio ducking + Pause -> Settings -> ESC back to Pause
+  assert.strictEqual(typeof Sound.setPaused, 'function', 'Sound.setPaused missing');
+  Sound.setPaused(true);
+  assert.strictEqual(Sound.paused(), true, 'Sound.paused() must report true');
+  Sound.setPaused(false);
+  assert.strictEqual(Sound.paused(), false, 'Sound.paused() must report false');
+
+  gotoPage(1);
+  key('Escape'); pump(2);
+  assert.strictEqual(last, 'pause', 'ESC must open pause');
+  // Item 3 is SETTINGS in ScreenPause (0:RESUME, 1:RESTART, 2:QUIT, 3:SETTINGS)
+  key('ArrowDown'); pump(1); key('ArrowDown'); pump(1); key('ArrowDown'); pump(1);
+  key('Enter'); pump(2);
+  assert.strictEqual(last, 'settings', 'Pause SETTINGS item must open ScreenSettings');
+  key('Escape'); pump(2);
+  assert.strictEqual(last, 'pause', 'ESC from Pause->Settings must return to Pause, not menu');
+
+  // Phase B3: LevelLoader.resetProgress resets CONTINUE to 1
+  assert.strictEqual(typeof LevelLoader.resetProgress, 'function', 'LevelLoader.resetProgress missing');
+  LevelLoader.saveProgress(8);
+  assert.strictEqual(LevelLoader.progress(), 8);
+  LevelLoader.resetProgress();
+  assert.strictEqual(LevelLoader.progress(), 1, 'resetProgress did not reset progress to 1');
+
+  // Phase C: vercel.json caches vendor/ + security headers, CONFIG.VERSION === 1.0.0
+  const vc = JSON.parse(fs.readFileSync(`${DIR}/vercel.json`, 'utf8'));
+  const sources = (vc.headers || []).map((h) => h.source);
+  assert.ok(sources.some((s) => s.includes('vendor')), 'vercel.json missing /vendor cache header');
+  assert.ok(sources.some((s) => s === '/(.*)'), 'vercel.json missing global security headers');
+  assert.strictEqual(CONFIG.VERSION, '1.0.0', 'CONFIG.VERSION must be bumped to 1.0.0');
+
+  // Phase D: Virtual touch input seam + systems/touch.js registered in boot.js
+  assert.ok(files.includes('systems/touch.js'), 'boot.js must load systems/touch.js');
+  assert.strictEqual(typeof Input.setVirtual, 'function', 'Input.setVirtual missing');
+  Input.setVirtual('ArrowRight', true);
+  assert.strictEqual(Input.right(), true, 'virtual ArrowRight did not activate Input.right()');
+  Input.setVirtual('ArrowRight', false);
+  assert.strictEqual(Input.right(), false, 'releasing virtual ArrowRight did not clear Input.right()');
+  Input.endFrame();
 }
 
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');

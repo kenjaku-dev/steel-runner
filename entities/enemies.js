@@ -223,8 +223,13 @@ const Enemies = (() => {
         e.targetY = ty;
         const dist = Math.hypot(dx, dy);
         e.hasLos = dist < T.range && hasLineOfSight(ox, oy, tx, ty, world.solids);
+        if (e.hasLos && e.cooldown > 0 && e.cooldown <= 0.28 && !e.lockPinged) {
+          e.lockPinged = true;
+          Sound.play('tell');
+        }
         if (e.hasLos && e.cooldown <= 0) {
           e.cooldown = T.fireRate * frMult;
+          e.lockPinged = false;
           e.recoilT = 0.14;
           Bullets.fireAimed(T.bullet, ox, oy, tx, ty);
           Particles.smoke(ox + e.dir * 6, oy, e.dir * 16, -8, 0.22, 'rgba(220,225,240,0.65)', 2.4, -6);
@@ -377,10 +382,13 @@ const Enemies = (() => {
         w: 0.75,
         dash: [3, 3],
       });
-      // Charge ring around turret core
+      // Charge ring + final lock glint around turret core
       Render.circle(x + e.w / 2, y + 5, 2 + (e.cooldown / 0.7) * 5, {
         border: 'rgba(255,93,108,' + a.toFixed(3) + ')', borderW: 0.8,
       });
+      if (e.cooldown < 0.28) {
+        Render.circle(x + e.w / 2, y + 3, 2.2, { fill: '#ffffff', border: '#ff5d6c', borderW: 0.8 });
+      }
     } else if (e.type === 'charger' && e.state === 'tell') {
       const flash = Math.floor(e.t * 18) % 2 === 0;
       Render.line(x + e.w / 2, y + e.h / 2, x + e.w / 2 + e.dir * 58, y + e.h / 2, {

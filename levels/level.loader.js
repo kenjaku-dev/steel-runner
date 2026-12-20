@@ -45,6 +45,12 @@ const LevelLoader = (() => {
     } catch (e) { /* storage unavailable — progress simply not saved */ }
   }
 
+  function resetProgress() {
+    try {
+      localStorage.setItem(PROGRESS_KEY, '1');
+    } catch (e) {}
+  }
+
   // 16-bit palettes per world theme (tokens for level art)
   const THEMES = {
     grass: {
@@ -143,7 +149,7 @@ const LevelLoader = (() => {
 
   return {
     LEVELS, THEMES, CATALOG, register, solo, get, count, isBoss, go, next,
-    progress, saveProgress, scaleFor,
+    progress, saveProgress, resetProgress, scaleFor,
     get current() { return index; },
   };
 })();

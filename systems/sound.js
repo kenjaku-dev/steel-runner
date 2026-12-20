@@ -35,6 +35,7 @@ const Sound = (() => {
   let pendingKind = null;
   let currentTrack = null;
   let intensityLevel = 1;
+  let pausedState = false;
   let stepCounter = 0;
   let repeatId = null;
 
@@ -300,7 +301,7 @@ const Sound = (() => {
   }
 
   function setVolume() {
-    const mv = volLin(Settings.data.musicVol);
+    const mv = volLin(Settings.data.musicVol) * (pausedState ? 0.35 : 1.0);
     const sv = volLin(Settings.data.sfxVol);
     if (extAudio) extAudio.volume = Math.max(0, Math.min(1, mv * 0.72));
     if (engine) {
@@ -308,7 +309,7 @@ const Sound = (() => {
       engine.musicGain.gain.rampTo(mv * 0.86, 0.04, now);
       engine.sfxGain.gain.rampTo(sv * 0.90, 0.03, now);
     }
-    if (mv <= 0 && (repeatId !== null || extAudio || pendingKind)) stopMusic();
+    if (volLin(Settings.data.musicVol) <= 0 && (repeatId !== null || extAudio || pendingKind)) stopMusic();
   }
 
   function applyTrackPalette(tr) {
@@ -412,13 +413,22 @@ const Sound = (() => {
     if (!engine || !currentTrack) return;
     const baseCut = currentTrack.filterCutoff ?? 4200;
     const mult = intensityLevel === 3 ? 1.65 : (intensityLevel === 2 ? 1.25 : 1.0);
+    const targetCut = pausedState ? 780 : Math.min(11500, baseCut * mult);
     const now = Tone.now();
     try {
-      engine.musicFilter.frequency.rampTo(Math.min(11500, baseCut * mult), 0.25, now);
+      engine.musicFilter.frequency.rampTo(targetCut, 0.22, now);
       const transport = Tone.getTransport();
       const targetBpm = currentTrack.bpm * (intensityLevel === 3 ? 1.055 : 1.0);
       transport.bpm.rampTo(targetBpm, 0.4, now);
     } catch (e) {}
+  }
+
+  function setPaused(on) {
+    const next = Boolean(on);
+    if (next === pausedState) return;
+    pausedState = next;
+    setVolume();
+    applyIntensityMix();
   }
 
   function setIntensity(level) {
@@ -826,6 +836,8 @@ const Sound = (() => {
     stopMusic,
     setVolume,
     setIntensity,
+    setPaused,
+    paused: () => pausedState,
     intensity: () => intensityLevel,
     tracks: () => Object.keys(trackMap()),
     engineName: () => (hasTone() ? 'tone' : 'noop'),

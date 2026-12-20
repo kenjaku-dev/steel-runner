@@ -42,11 +42,22 @@
     '.wicon{width:18px;height:10px;border-radius:2px;flex:none}' +
     '.wicon-img{width:22px;height:14px;object-fit:contain;flex:none;' +
     'filter:drop-shadow(0 1px 2px rgba(0,0,0,0.65))}' +
-    '.wname{white-space:nowrap}';
+    '.wname{white-space:nowrap}' +
+    '#touchbar{display:none;width:min(96vw,780px);justify-content:space-between;align-items:center;' +
+    'gap:8px;padding:4px 6px;user-select:none;touch-action:none}' +
+    '#touchbar.on{display:flex}' +
+    '.tgroup{display:flex;gap:8px;align-items:center}' +
+    '.tbtn{min-width:48px;height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(130,152,200,0.34);' +
+    'background:rgba(18,24,42,0.84);color:#e8eeff;font-weight:800;font-size:13px;letter-spacing:0.04em;' +
+    'touch-action:none;user-select:none}' +
+    '.tbtn.held{transform:scale(0.95);background:rgba(68,54,22,0.92);border-color:#ffd23f;color:#ffd23f}' +
+    '.tbtn-sm{min-width:38px;height:38px;font-size:12px}' +
+    '.tbtn-jump{border-color:rgba(79,214,224,0.55);color:#8ff0f6}' +
+    '.tbtn-fire{border-color:rgba(255,210,63,0.65);color:#ffd23f}';
 
   const SCRIPTS = [
     'config/game.config.js', 'config/settings.js',
-    'systems/input.js', 'systems/render.js', 'systems/assets.js',
+    'systems/input.js', 'systems/touch.js', 'systems/render.js', 'systems/assets.js',
     'systems/backdrop.js', 'systems/fx.js',
     'systems/physics.js', 'systems/camera.js',
     'weapons/defs.js', 'weapons/pistol.js', 'weapons/shotgun.js',
@@ -66,6 +77,7 @@
   document.write('<style>' + STYLE + '</style>');
   document.write('<canvas id="game" width="1280" height="720"></canvas>');
   document.write('<div id="weaponbar"></div>');
+  document.write('<div id="touchbar"></div>');
   for (const s of SCRIPTS) {
     document.write('<script src="' + ROOT + s + '"><\/script>');
   }

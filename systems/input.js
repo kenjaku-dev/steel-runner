@@ -3,12 +3,14 @@
  * detection. Call Input.endFrame() once per active update tick.
  * ============================================================= */
 const Input = (() => {
-  const down = new Set();    // currently held keys
+  const down = new Set();    // currently held physical keys
+  const vDown = new Set();   // currently held virtual touch keys
   const pressed = new Set(); // pressed since last endFrame()
   const pointer = { x: 0, y: 0, down: false, moved: false, clicked: false };
   let wheel = 0;
 
-  const norm = (e) => (e.key && e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  const normKey = (k) => (k && k.length === 1 ? k.toLowerCase() : k);
+  const norm = (e) => normKey(e.key);
 
   function toLogical(e) {
     const canvas = document.getElementById('game');
@@ -59,6 +61,7 @@ const Input = (() => {
 
   window.addEventListener('blur', () => {
     down.clear();
+    vDown.clear();
     pressed.clear();
     pointer.down = false;
     pointer.clicked = false;
@@ -66,6 +69,18 @@ const Input = (() => {
   });
 
   const has = (set, keys) => keys.some((k) => set.has(k));
+  const isDown = (keys) => keys.some((k) => down.has(k) || vDown.has(k));
+
+  function setVirtual(key, active) {
+    const k = normKey(key);
+    if (!k) return;
+    if (active) {
+      if (!vDown.has(k) && !down.has(k)) pressed.add(k);
+      vDown.add(k);
+    } else {
+      vDown.delete(k);
+    }
+  }
 
   function consumeClick() {
     if (!pointer.clicked) return false;
@@ -80,18 +95,19 @@ const Input = (() => {
   }
 
   return {
-    down: (...keys) => has(down, keys),
+    down: (...keys) => isDown(keys),
     justPressed: (...keys) => has(pressed, keys),
     endFrame: () => { pressed.clear(); pointer.clicked = false; wheel = 0; },
+    setVirtual,
     consumeClick,
     resetMouse,
     pointer,
     get wheel() { return wheel; },
     // semantic aliases
-    left: () => has(down, ['ArrowLeft', 'a']),
-    right: () => has(down, ['ArrowRight', 'd']),
-    up: () => has(down, ['ArrowUp', 'w']),
-    downKey: () => has(down, ['ArrowDown', 's']),
+    left: () => isDown(['ArrowLeft', 'a']),
+    right: () => isDown(['ArrowRight', 'd']),
+    up: () => isDown(['ArrowUp', 'w']),
+    downKey: () => isDown(['ArrowDown', 's']),
     confirm: () => has(pressed, ['Enter', ' ']),
     cancel: () => has(pressed, ['Escape']),
   };

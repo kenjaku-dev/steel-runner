@@ -5,7 +5,7 @@
  * ============================================================= */
 const CONFIG = {
   TITLE: 'STEEL RUNNER',
-  VERSION: '0.9.0',
+  VERSION: '1.0.0',
 
   // Logical viewport coordinates (level layouts & physics unchanged)
   CANVAS: { width: 480, height: 270 },

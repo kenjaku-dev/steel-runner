@@ -25,22 +25,36 @@ const ScreenSettings = (() => {
       get: (d) => d.crtOverlay, set: (d, v) => { d.crtOverlay = v; } },
     { label: 'DAMAGE NUMBERS', type: 'toggle',
       get: (d) => d.showDmgNums, set: (d, v) => { d.showDmgNums = v; } },
+    { label: 'UP TO JUMP', type: 'toggle',
+      get: (d) => d.upToJump, set: (d, v) => { d.upToJump = v; } },
+    { label: 'RESET PROGRESS', type: 'action',
+      run: () => {
+        if (typeof LevelLoader !== 'undefined' && LevelLoader.resetProgress) LevelLoader.resetProgress();
+        if (typeof Fx !== 'undefined' && Fx.toast) {
+          Fx.toast('PROGRESS RESET', 'CONTINUE RESET TO L1', CONFIG.COLORS.warning, 1.3);
+        }
+      } },
   ];
 
   let sel = 0;
   let t = 0;
+  let returnTo = 'menu';
+
+  function setReturnTo(screenName) {
+    returnTo = screenName || 'menu';
+  }
 
   function rowRect(i) {
-    return { x: 76, y: 54 + i * 22, w: Render.w - 152, h: 19 };
+    return { x: 76, y: 42 + i * 19.2, w: Render.w - 152, h: 17 };
   }
   function sliderRect(i) {
-    return { x: 224, y: 54 + i * 22 + 5, w: 120, h: 9 };
+    return { x: 224, y: 42 + i * 19.2 + 4, w: 120, h: 8.5 };
   }
 
   function enter() {
     sel = 0;
     t = 0;
-    HUD.showWeaponBar(false);
+    if (returnTo !== 'pause') HUD.showWeaponBar(false);
   }
 
   function update(dt) {
@@ -106,7 +120,9 @@ const ScreenSettings = (() => {
     if (changed) Settings.save();
     if (Input.cancel()) {
       Sound.play('uiMove');
-      Game.switchTo('menu');
+      const target = returnTo || 'menu';
+      returnTo = 'menu';
+      Game.switchTo(target);
     }
   }
 
@@ -116,19 +132,21 @@ const ScreenSettings = (() => {
     const cx = Render.w / 2;
     const d = Settings.data;
 
-    if (typeof ScreenMenu !== 'undefined' && ScreenMenu.drawScene) {
+    if (returnTo === 'pause' && typeof ScreenGame !== 'undefined' && ScreenGame.drawFrame) {
+      ScreenGame.drawFrame(1, false);
+    } else if (typeof ScreenMenu !== 'undefined' && ScreenMenu.drawScene) {
       ScreenMenu.drawScene(ctx, t);
     } else {
       Render.clear(C.bg);
     }
-    Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6, 9, 20, 0.56)' });
+    Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6, 9, 20, 0.66)' });
 
-    Render.glowText('SETTINGS', cx, 24, {
-      size: 20, color: C.primary, align: 'center', baseline: 'middle', glow: C.primary, blur: 10,
+    Render.glowText('SETTINGS', cx, 21, {
+      size: 18, color: C.primary, align: 'center', baseline: 'middle', glow: C.primary, blur: 10,
     });
 
-    const panelH = rows.length * 22 + 22;
-    UI.panel(62, 44, Render.w - 124, panelH, { r: 10 });
+    const panelH = rows.length * 19.2 + 14;
+    UI.panel(62, 35, Render.w - 124, panelH, { r: 10 });
 
     rows.forEach((row, i) => {
       const r = rowRect(i);
@@ -185,6 +203,6 @@ const ScreenSettings = (() => {
     Fx.draw();
   }
 
-  return { enter, update, draw };
+  return { enter, update, draw, setReturnTo };
 })();
 window.ScreenSettings = ScreenSettings;

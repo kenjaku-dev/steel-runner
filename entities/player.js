@@ -304,10 +304,11 @@ const Player = (() => {
           this.fire();
         }
 
-        // coyote time + jump buffering
+        // coyote time + jump buffering (W/ArrowUp dedicated to aim-up unless upToJump is ON)
+        const upJump = Boolean(Settings.data.upToJump);
+        const wantJump = upJump ? Input.justPressed(' ', 'ArrowUp', 'w') : Input.justPressed(' ');
         this.coyote = this.grounded ? P.coyoteTime : this.coyote - dt;
-        this.jumpBuffer = Input.justPressed(' ', 'ArrowUp', 'w')
-          ? P.jumpBuffer : this.jumpBuffer - dt;
+        this.jumpBuffer = wantJump ? P.jumpBuffer : this.jumpBuffer - dt;
 
         if (this.grounded) this.jumpsLeft = P.maxJumps - 1;
 
@@ -331,7 +332,7 @@ const Player = (() => {
         }
 
         // variable jump height + apex hang-time
-        const jumpHeld = Input.down(' ', 'ArrowUp', 'w');
+        const jumpHeld = upJump ? Input.down(' ', 'ArrowUp', 'w') : Input.down(' ');
         if (!jumpHeld && this.vy < -P.jumpCut) this.vy = -P.jumpCut;
         const gravScale = (!this.grounded && jumpHeld && Math.abs(this.vy) < F.apexVy)
           ? F.apexGravScale : 1;

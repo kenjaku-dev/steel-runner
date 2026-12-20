@@ -51,8 +51,9 @@ const ScreenGame = (() => {
     }
 
     const isBoss = LevelLoader.isBoss(levelIndex);
+    const bossKind = isBoss ? Math.min(2, Math.floor((levelIndex + 1) / 5)) : 0;
     if (typeof Assets !== 'undefined' && Assets.preloadLevel) {
-      Assets.preloadLevel(level, isBoss);
+      Assets.preloadLevel(level, isBoss, bossKind);
     }
 
     player = Player.create(level.spawn.x, level.spawn.y);
@@ -132,10 +133,56 @@ const ScreenGame = (() => {
     return false;
   }
 
+  function victoryButtons() {
+    const cx = Render.w / 2;
+    const hasNext = levelIndex + 1 < LevelLoader.CATALOG.length;
+    if (hasNext) {
+      return [
+        {
+          label: 'NEXT LEVEL (L' + (levelIndex + 2) + ')',
+          accent: CONFIG.COLORS.success,
+          rect: { x: cx - 122, y: 154, w: 118, h: 22 },
+          action: () => { location.href = 'level' + (levelIndex + 2) + '.html'; },
+        },
+        {
+          label: 'MAIN MENU',
+          accent: CONFIG.COLORS.primary,
+          rect: { x: cx + 4, y: 154, w: 118, h: 22 },
+          action: () => { location.href = '../index.html'; },
+        },
+      ];
+    }
+    return [
+      {
+        label: 'RETURN TO MENU',
+        accent: CONFIG.COLORS.primary,
+        rect: { x: cx - 80, y: 154, w: 160, h: 22 },
+        action: () => { location.href = '../index.html'; },
+      },
+    ];
+  }
+
   function update(dt) {
     Fx.update(dt);
     if (victory) {
-      if (Input.confirm() || Input.cancel()) location.href = '../index.html';
+      const btns = victoryButtons();
+      for (const b of btns) {
+        if (UI.hit(b.rect) && Input.consumeClick()) {
+          Sound.play('uiSelect');
+          b.action();
+          return;
+        }
+      }
+      if (Input.confirm()) {
+        Sound.play('uiSelect');
+        btns[0].action();
+        return;
+      }
+      if (Input.cancel()) {
+        Sound.play('uiMove');
+        location.href = '../index.html';
+        return;
+      }
       return;
     }
 
@@ -447,8 +494,9 @@ const ScreenGame = (() => {
       }
     }
 
-    // Subtle peripheral danger heartbeat when player is at critical 1 HP
-    if (player && !player.dead && player.hp <= 1) {
+    // Subtle peripheral danger heartbeat when player is 1 hit away from death (all difficulties)
+    const oneHitHp = (CONFIG.DIFFICULTY[Settings.data.difficulty]?.damage ?? 1) + 0.01;
+    if (player && !player.dead && player.hp <= oneHitHp) {
       const beat = 0.5 + 0.5 * Math.sin(tNow * 8.5);
       const g = ctx.createRadialGradient(
         Render.w / 2, Render.h / 2, Render.h * 0.34,
@@ -472,23 +520,33 @@ const ScreenGame = (() => {
 
     if (victory) {
       const bs = world.boss;
+      const btns = victoryButtons();
       Render.box(0, 0, Render.w, Render.h, { fill: 'rgba(6,8,18,0.68)' });
-      Render.roundBox(cx - 140, 74, 280, 122, 10, {
+      Render.roundBox(cx - 144, 70, 288, 128, 10, {
         fill: 'rgba(14,18,32,0.92)',
         border: C.primary,
         borderW: 1.2,
         glow: C.primary,
         blur: 16,
       });
-      Render.glowText('YOU BEAT THE ' + (bs?.short ?? 'BOSS') + '!', cx, 96, {
+      Render.glowText('YOU BEAT THE ' + (bs?.short ?? 'BOSS') + '!', cx, 92, {
         size: 16, color: C.primary, align: 'center', glow: C.primary, blur: 10,
       });
-      Render.text(bs?.victoryLine ?? 'THE GATE IS OPEN', cx, 128, {
+      Render.text(bs?.victoryLine ?? 'THE GATE IS OPEN', cx, 124, {
         size: 8.5, color: C.text, align: 'center', shadow: true,
       });
-      Render.text('PRESS ENTER OR ESC TO RETURN TO MENU', cx, 162, {
-        size: 6.5, mono: true, color: C.textDim, align: 'center',
+      btns.forEach((b, i) => {
+        UI.button(b.rect, b.label, {
+          active: i === 0,
+          hovered: UI.hit(b.rect),
+          accent: b.accent,
+          size: 7.4,
+        });
       });
+      Render.text(
+        btns.length > 1 ? 'ENTER NEXT LEVEL   ESC MENU   OR CLICK' : 'ENTER / ESC / CLICK TO RETURN TO MENU',
+        cx, 185, { size: 5.8, mono: true, color: C.textDim, align: 'center' }
+      );
     }
   }
 
