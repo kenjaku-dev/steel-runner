@@ -266,16 +266,22 @@ const ScreenGame = (() => {
       ctx.fillRect(s.x, s.y, s.w, s.h);
     }
 
-    // Lit surface top rim cap
+    // Lit surface top rim cap + underside architectural bevel
     ctx.fillStyle = ground ? T.groundTop : T.platTop;
     ctx.fillRect(s.x, s.y, s.w, ground ? 3.2 : 2.3);
-    ctx.fillStyle = 'rgba(255,255,255,0.26)';
+    ctx.fillStyle = 'rgba(255,255,255,0.32)';
     ctx.fillRect(s.x, s.y, s.w, 0.9);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(s.x, s.y + (ground ? 3.2 : 2.3), s.w, 1.1);
+    if (!ground && s.h >= 6) {
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.fillRect(s.x, s.y + s.h - 2, s.w, 2);
+    }
     ctx.restore();
 
     // Crisp rim outline
     Render.roundBox(s.x, s.y, s.w, s.h, r, {
-      border: 'rgba(10,14,24,0.72)', borderW: 0.75,
+      border: 'rgba(10,14,24,0.76)', borderW: 0.75,
     });
   }
 
@@ -415,6 +421,43 @@ const ScreenGame = (() => {
     Particles.draw(ctx, alpha);
     Fx.drawWorld(ctx);
     ctx.restore();
+
+    // Boss phase-reactive arena edge glaze + subtle non-blocking intro framing
+    if (world.boss && world.boss.hp > 0) {
+      const ph = world.boss.phase;
+      if (ph >= 2) {
+        const pulse = 0.5 + 0.5 * Math.sin(tNow * (ph === 3 ? 6.5 : 3.2));
+        const g = ctx.createRadialGradient(
+          Render.w / 2, Render.h / 2, Render.h * 0.36,
+          Render.w / 2, Render.h / 2, Render.w * 0.68
+        );
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(1, ph === 3
+          ? 'rgba(255,60,82,' + (0.14 + pulse * 0.12).toFixed(3) + ')'
+          : 'rgba(255,159,69,' + (0.08 + pulse * 0.06).toFixed(3) + ')');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, Render.w, Render.h);
+      }
+      if (introT > 0.45) {
+        const bar = Math.min(1, (introT - 0.45) / 0.55) * 10;
+        ctx.fillStyle = 'rgba(6,8,16,0.78)';
+        ctx.fillRect(0, 0, Render.w, bar);
+        ctx.fillRect(0, Render.h - bar, Render.w, bar);
+      }
+    }
+
+    // Subtle peripheral danger heartbeat when player is at critical 1 HP
+    if (player && !player.dead && player.hp <= 1) {
+      const beat = 0.5 + 0.5 * Math.sin(tNow * 8.5);
+      const g = ctx.createRadialGradient(
+        Render.w / 2, Render.h / 2, Render.h * 0.34,
+        Render.w / 2, Render.h / 2, Render.w * 0.66
+      );
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(255,48,72,' + (0.12 + beat * 0.14).toFixed(3) + ')');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, Render.w, Render.h);
+    }
 
     HUD.draw({ player, world, level, levelIndex, hasKey, showHint, streak });
     HUD.weaponBar(player);

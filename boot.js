@@ -29,16 +29,16 @@
     'background:rgba(24,30,52,0.78);border:1px solid rgba(130,152,200,0.22);' +
     'color:#93a0bd;font-weight:700;font-size:12px;letter-spacing:0.06em;' +
     'transition:transform .14s ease,border-color .14s ease,background .14s ease,box-shadow .14s ease}' +
-    '.wslot:hover{transform:translateY(-1px);border-color:rgba(255,210,63,0.45);color:#e8eeff}' +
-    '.wslot.active{transform:translateY(-2px);background:rgba(48,39,18,0.92);' +
-    'border-color:#ffd23f;color:#fff7db;box-shadow:0 0 16px rgba(255,210,63,0.28)}' +
+    '.wslot:hover{transform:translateY(-1px);border-color:var(--wcol,#ffd23f);color:#e8eeff}' +
+    '.wslot.active{transform:translateY(-2px);background:rgba(36,34,46,0.94);' +
+    'border-color:var(--wcol,#ffd23f);color:#fff9e8;box-shadow:0 0 18px color-mix(in srgb,var(--wcol,#ffd23f) 38%,transparent)}' +
     '.wcd{position:absolute;left:0;bottom:0;height:3px;width:0%;' +
-    'background:linear-gradient(90deg,#ffd23f,#ff9f45);opacity:0.9;pointer-events:none}' +
+    'background:linear-gradient(90deg,var(--wcol,#ffd23f),#ffffff);opacity:0.92;pointer-events:none}' +
     '.wkey{display:inline-flex;align-items:center;justify-content:center;' +
     'min-width:18px;height:18px;padding:0 5px;border-radius:5px;' +
     'background:rgba(130,152,200,0.2);color:#d7e0f5;font-size:11px;' +
     'font-family:"JetBrains Mono","Cascadia Mono",ui-monospace,monospace}' +
-    '.wslot.active .wkey{background:#ffd23f;color:#0a0c16}' +
+    '.wslot.active .wkey{background:var(--wcol,#ffd23f);color:#0a0c16}' +
     '.wicon{width:18px;height:10px;border-radius:2px;flex:none}' +
     '.wicon-img{width:22px;height:14px;object-fit:contain;flex:none;' +
     'filter:drop-shadow(0 1px 2px rgba(0,0,0,0.65))}' +
@@ -54,7 +54,9 @@
     'weapons/seeker.js', 'weapons/registry.js', 'systems/ui.js', 'systems/hud.js',
     'systems/particles.js', 'systems/sound.js',
     'entities/bullets.js', 'entities/enemies.js',
-    'entities/player.js', 'entities/boss.js',
+    'entities/player.js',
+    'bosses/defs.js', 'bosses/guardian.js', 'bosses/wraith.js',
+    'entities/boss.js',
     'levels/level.loader.js',
     'screens/screen.menu.js', 'screens/screen.settings.js',
     'screens/screen.game.js', 'screens/screen.pause.js', 'screens/screen.gameover.js',

@@ -129,6 +129,17 @@ const HUD = (() => {
         const nx = bx + (bw * n) / b.maxHp;
         Render.box(nx, by + 0.6, 1, 5, { fill: 'rgba(10,12,20,0.88)' });
       }
+      // Live tactical state badge (CHARGING / VULNERABLE) for crisp combat readability
+      if (b.tacticalLabel) {
+        const vuln = b.tacticalLabel === 'VULNERABLE';
+        const pillCol = vuln ? C.success : C.warning;
+        UI.pill(Render.w / 2 - 26, by + 11.5, 52, 8.2, b.tacticalLabel, {
+          fill: vuln ? 'rgba(16,46,30,0.88)' : 'rgba(54,28,14,0.88)',
+          border: pillCol,
+          color: pillCol,
+          size: 4.8,
+        });
+      }
     }
 
     // ---- Top-right: Level Progress Rail ----
@@ -200,7 +211,7 @@ const HUD = (() => {
         const key = Weapons.order[i];
         const def = Weapons.get(i);
         const iconSrc = root + 'assets/weapons/' + key + '.png';
-        return '<div class="wslot" data-i="' + i + '" title="' + n + ' (' + (i + 1) + ')">' +
+        return '<div class="wslot" data-i="' + i + '" style="--wcol:' + def.color + '" title="' + n + ' (' + (i + 1) + ')">' +
           '<span class="wkey">' + (i + 1) + '</span>' +
           '<img class="wicon-img" src="' + iconSrc + '" alt="" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline-block\'">' +
           '<span class="wicon" style="display:none;background:' + def.color + '"></span>' +

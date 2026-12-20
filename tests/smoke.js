@@ -1206,4 +1206,116 @@ assert.ok(LevelLoader.scaleFor(8).fireRateScale < LevelLoader.scaleFor(0).fireRa
   Enemies.clear();
 }
 
+/* ---------- bespoke projectile styles & modular fair bosses ---------- */
+{
+  // Every weapon tags its projectiles with a distinct visual style
+  const sp = Player.create(120, 230);
+  Bullets.clear();
+  sp.switchWeapon(0); sp.cooldown = 0; sp.fire();
+  assert.strictEqual(Bullets.first().style, 'pistol', 'pistol shot must carry style "pistol"');
+  Bullets.clear();
+  sp.switchWeapon(1); sp.cooldown = 0; sp.fire();
+  assert.strictEqual(Bullets.first().style, 'pellet', 'shotgun shot must carry style "pellet"');
+  Bullets.clear();
+  sp.switchWeapon(2); sp.cooldown = 0; sp.fire();
+  assert.strictEqual(Bullets.first().style, 'laser', 'laser shot must carry style "laser"');
+  Bullets.clear();
+  sp.switchWeapon(5); sp.cooldown = 0; sp.fire();
+  assert.strictEqual(Bullets.first().style, 'seeker', 'seeker shot must carry style "seeker"');
+  Bullets.clear();
+
+  // Enemy turret shot carries style "turret"
+  Bullets.fireAimed({ speed: 120, w: 4, h: 4, dmg: 1, range: 260, color: '#ff5d6c' }, 100, 100, 200, 100);
+  assert.strictEqual(Bullets.first().style, 'turret', 'turret aimed shot must carry style "turret"');
+  Bullets.clear();
+
+  // Modular boss registry exists with both bosses defined independently
+  assert.ok(Array.isArray(globalThis.BOSS_DEFS) && BOSS_DEFS.length >= 2, 'BOSS_DEFS modular registry missing');
+  assert.strictEqual(Boss.getDef(1).name, 'MECHA GUARDIAN', 'Boss.getDef(1) missing guardian');
+  assert.strictEqual(Boss.getDef(2).name, 'VOLT WRAITH', 'Boss.getDef(2) missing wraith');
+
+  // Guardian Phase 2 telegraphs with "charge" before firing "plasma" spread
+  const gWorld = {
+    w: 960, h: 270,
+    solids: [{ x: 0, y: 246, w: 960, h: 24 }],
+    enemies: [],
+    player: Player.create(120, 230),
+  };
+  gWorld.player.invincibleT = 9999;
+  gWorld.boss = Boss.create({ x: 600, y: 202 }, 1);
+  gWorld.boss.hurt(16); // enters Phase 2
+  let sawCharge = false, sawPlasma = false;
+  for (let i = 0; i < 160; i++) {
+    Boss.update(1 / 60, gWorld);
+    if (gWorld.boss.state === 'charge') sawCharge = true;
+    if (Bullets.list().some((b) => b.style === 'plasma')) sawPlasma = true;
+  }
+  assert.ok(sawCharge, 'Guardian phase 2 must telegraph in "charge" before firing spread');
+  assert.ok(sawPlasma, 'Guardian spread shots must use style "plasma"');
+
+  // Guardian Phase 3 NEVER fires shockwaves while hovering high — must descend to ground
+  Bullets.clear();
+  gWorld.boss.hurt(15); // enters Phase 3 (hp 14)
+  let sawWaveOnGround = false, midAirWave = false;
+  for (let i = 0; i < 360; i++) {
+    const prevWaves = Bullets.list().filter((b) => b.style === 'wave').length;
+    Boss.update(1 / 60, gWorld);
+    const nowWaves = Bullets.list().filter((b) => b.style === 'wave').length;
+    if (nowWaves > prevWaves) {
+      if (gWorld.boss.y < 185) midAirWave = true;
+      else sawWaveOnGround = true;
+    }
+    Bullets.update(1 / 60, gWorld);
+  }
+  assert.strictEqual(midAirWave, false, 'Guardian phase 3 must NEVER spawn shockwaves from mid-air');
+  assert.ok(sawWaveOnGround, 'Guardian phase 3 must slam to ground to spawn shockwaves');
+  Bullets.clear();
+
+  // Wraith Phase 1 telegraphs "charge" before "bolt" radial, and Phase 2 NEVER fires bolts mid-dive
+  const wWorld = {
+    w: 1600, h: 270,
+    solids: [{ x: 0, y: 246, w: 1600, h: 24 }],
+    enemies: [],
+    player: Player.create(200, 230),
+  };
+  wWorld.player.invincibleT = 9999;
+  wWorld.boss = Boss.create({ x: 640, y: 120 }, 2);
+  let wCharge = false, wBolt = false;
+  for (let i = 0; i < 200; i++) {
+    Boss.update(1 / 60, wWorld);
+    if (wWorld.boss.state === 'charge') wCharge = true;
+    if (Bullets.list().some((b) => b.style === 'bolt')) wBolt = true;
+  }
+  assert.ok(wCharge, 'Wraith phase 1 must telegraph in "charge" before firing radial');
+  assert.ok(wBolt, 'Wraith radial shots must use style "bolt"');
+
+  Bullets.clear();
+  wWorld.boss.hurt(29); // Phase 2
+  let boltDuringDive = false, sawDiveWave = false;
+  for (let i = 0; i < 320; i++) {
+    const prevBolts = Bullets.list().filter((b) => b.style === 'bolt').length;
+    const prevWaves = Bullets.list().filter((b) => b.style === 'wave').length;
+    Boss.update(1 / 60, wWorld);
+    const nowBolts = Bullets.list().filter((b) => b.style === 'bolt').length;
+    const nowWaves = Bullets.list().filter((b) => b.style === 'wave').length;
+    if (wWorld.boss.state === 'dive' && nowBolts > prevBolts) boltDuringDive = true;
+    if (nowWaves > prevWaves) sawDiveWave = true;
+    Bullets.update(1 / 60, wWorld);
+  }
+  assert.strictEqual(boltDuringDive, false, 'Wraith must NEVER fire radial bolts mid-dive');
+  assert.ok(sawDiveWave, 'Wraith dive crash must spawn "wave" shockwaves');
+  Bullets.clear();
+
+  // Regression: player dying from a hostile bullet while other bullets exist must NOT crash Bullets.update
+  const dp = Player.create(120, 230);
+  dp.hp = 1; dp.invincibleT = 0;
+  const dw = { w: 600, h: 270, solids: [{ x: 0, y: 246, w: 600, h: 24 }], enemies: [], player: dp };
+  Bullets.spawnRaw({ x: 40, y: 200, vx: 100, vy: 0, w: 4, h: 4, dmg: 1, hostile: false, style: 'seeker', seek: true, turn: 5, color: '#b35df0' });
+  Bullets.spawnRaw({ x: 60, y: 200, vx: 100, vy: 0, w: 4, h: 4, dmg: 1, hostile: false, style: 'pistol', color: '#ffd23f' });
+  Bullets.spawnRaw({ x: 122, y: 232, vx: -10, vy: 0, w: 6, h: 6, dmg: 2, hostile: true, style: 'plasma', color: '#ff5d6c' });
+  Bullets.update(1 / 60, dw);
+  assert.strictEqual(dp.dead, true, 'lethal hostile bullet must kill player');
+  assert.strictEqual(Bullets.count(), 0, 'player death mid-update must cleanly leave 0 bullets without throwing');
+}
+
 console.log('SMOKE TEST PASSED — steps 1-9 OK: loop, screens, 10 level pages, doors, 2 bosses, pause, game over, hub, polish, new enemies, pickups, graphics, music, weapon bar');
